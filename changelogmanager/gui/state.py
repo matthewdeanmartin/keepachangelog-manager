@@ -103,16 +103,18 @@ class AppState:  # pylint: disable=too-many-instance-attributes
             )
             preamble_keywords = get_preamble_keywords(self.config_path)
             scheme = self.resolve_versioning_scheme(path)
-            data = ChangelogReader(
+            reader = ChangelogReader(
                 file_path=path,
                 enforce_preamble=enforce_preamble,
                 preamble_keywords=preamble_keywords,
                 versioning_scheme=scheme,
-            ).read()
+            )
+            data = reader.read()
             self.changelog = Changelog(
                 file_path=path,
                 changelog=data,
                 versioning_scheme=scheme,
+                source_text=getattr(reader, "source_text", None),
             )
             logger.info("Loaded changelog %s into shared state", path)
         except Exception as exc:  # pylint: disable=broad-exception-caught

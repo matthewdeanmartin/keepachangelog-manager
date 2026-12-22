@@ -10,8 +10,7 @@ from changelogmanager.vendor import keepachangelog
 def changelog(tmpdir):
     changelog_file_path = os.path.join(tmpdir, "CHANGELOG.md")
     with open(changelog_file_path, "wt") as file:
-        file.write(
-            """# Changelog
+        file.write("""# Changelog
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
@@ -66,8 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 - Known issue 1 (1.0.0)
 - Known issue 2 (1.0.0)
-"""
-        )
+""")
     return changelog_file_path
 
 
@@ -86,7 +84,7 @@ def test_changelog_with_versions_and_all_categories(changelog):
             "removed": ["Deprecated feature 2", "Future removal 1"],
             "security": ["Known issue 1", "Known issue 2"],
             "metadata": {
-                "release_date": "august 28, 2019",
+                "release_date": "August 28, 2019",
                 "version": "1.2.0",
                 "semantic_version": {
                     "buildmetadata": None,
@@ -105,7 +103,7 @@ def test_changelog_with_versions_and_all_categories(changelog):
                 "Enhancement 2 (1.1.0)",
             ],
             "metadata": {
-                "release_date": "may 03, 2018",
+                "release_date": "May 03, 2018",
                 "version": "1.1.0",
                 "semantic_version": {
                     "buildmetadata": None,
@@ -124,7 +122,7 @@ def test_changelog_with_versions_and_all_categories(changelog):
                 "Bug fix 2 (1.0.1)",
             ],
             "metadata": {
-                "release_date": "may 01, 2018",
+                "release_date": "May 01, 2018",
                 "version": "1.0.1",
                 "semantic_version": {
                     "buildmetadata": None,
@@ -154,8 +152,8 @@ def test_changelog_with_versions_and_all_categories(changelog):
 
 def test_changelog_with_unreleased_versions_and_all_categories(changelog):
     assert keepachangelog.to_dict(changelog, show_unreleased=True) == {
-        "master": {
-            "metadata": {"release_date": None, "version": "master"},
+        "Master": {
+            "metadata": {"release_date": None, "version": "Master"},
         },
         "1.2.0": {
             "added": [
@@ -170,7 +168,7 @@ def test_changelog_with_unreleased_versions_and_all_categories(changelog):
             "removed": ["Deprecated feature 2", "Future removal 1"],
             "security": ["Known issue 1", "Known issue 2"],
             "metadata": {
-                "release_date": "august 28, 2019",
+                "release_date": "August 28, 2019",
                 "version": "1.2.0",
                 "semantic_version": {
                     "buildmetadata": None,
@@ -189,7 +187,7 @@ def test_changelog_with_unreleased_versions_and_all_categories(changelog):
                 "Enhancement 2 (1.1.0)",
             ],
             "metadata": {
-                "release_date": "may 03, 2018",
+                "release_date": "May 03, 2018",
                 "version": "1.1.0",
                 "semantic_version": {
                     "buildmetadata": None,
@@ -208,7 +206,7 @@ def test_changelog_with_unreleased_versions_and_all_categories(changelog):
                 "Bug fix 2 (1.0.1)",
             ],
             "metadata": {
-                "release_date": "may 01, 2018",
+                "release_date": "May 01, 2018",
                 "version": "1.0.1",
                 "semantic_version": {
                     "buildmetadata": None,

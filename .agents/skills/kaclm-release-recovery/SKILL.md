@@ -14,6 +14,10 @@ Inspect repository instructions, working-tree changes, release workflows, and th
 - Check remote tags separately: `git fetch` does not remove stale local tags. Do not invent historical tags just to silence link warnings.
 - Existing authorization to recover the identified failed release covers its cleanup. Do not infer authorization to publish a replacement or delete unrelated releases.
 
+## Prefer releasing the same version again
+
+If the version is not on PyPI and should still ship, keep the bump: fix the problem on the default branch, run `kaclm release-rollback --tag TAG --retry --yes`, then draft it again with `kaclm github-release --pending-only`. New Unreleased entries join that version with `release-bump --version auto`. Never bump to a new version just to get past a failure. Requires a release newer than 6.10.1; the sections below are for undoing the bump itself.
+
 ## Recover only the failed attempt
 
 Deletion-only recovery (also supported by 6.10.1):

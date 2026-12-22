@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - Selective failed-release recovery with version and Unreleased restoration, release manifests, resumable receipts, and optional recovery commits and pushes.
+- `release-rollback --retry` removes a failed release's tag but keeps its version for another attempt, and refuses if that version is already on PyPI.
+- `release-bump --version auto` finishes an unpublished version, folding in new entries, before starting another. Bumping past an unpublished version is refused without `--allow-unpublished`; `--check-pypi` extends this to versions that were tagged but never uploaded.
+- `release-verify` checks that the tag, changelog, version files, `uv.lock` and built distributions agree before upload.
+- `versioning.scheme = "any"` for projects that do not choose their own version numbers.
+- `release-bump` supplies the git author and push credentials inside GitHub Actions.
+
+### Changed
+- Releases are bumped before they are tagged, so a tag contains the version it names. `github-release` drafts a merged, untagged bump first and targets its commit; `--pending-only` never drafts an unprepared release. The tag-first `release-bump` options still work.
+- `validate --strict` no longer requires, and `--fix --strict` no longer inserts, a claim to follow Keep a Changelog and Semantic Versioning. Set `enforce_preamble = true` to require it.
+
+### Fixed
+- Editing a changelog no longer replaces its header with a claim to follow Semantic Versioning. Text above the first version heading is kept exactly.
+- Version bumps update the project's own version in `uv.lock`, and recovery restores it.
+- Ordinary link references such as `[docs]: https://...` are preserved instead of crashing.
+- Text under a version heading that belongs to no change type is reported with its line number.
+- Recovery finds a bump that was squash-merged after other commits landed.
+- Version headings keep their letter case, and "fixes", "additions" and similar names are recognised as change types.
 
 ## [6.10.1] - 2026-10-14
 ### Fixed

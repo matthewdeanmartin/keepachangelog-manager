@@ -799,6 +799,11 @@ examples:
         help="Update/Create the GitHub Release in Release state",
     )
     github_release_parser.add_argument(
+        "--pending-only",
+        action="store_true",
+        help="Only draft a version whose bump is merged and untagged; never draft from [Unreleased]",
+    )
+    github_release_parser.add_argument(
         "--version",
         default=None,
         help="Version or component tag to publish; use that existing section or Unreleased for a new version",
@@ -883,6 +888,9 @@ examples:
     --repository "$GITHUB_REPOSITORY" \\
     --open-pr --yes
 
+  # prepare the next release, or finish one that was bumped but never published
+  kaclm release-bump --version auto --base main --no-skip-ci --yes
+
   # preview locally without touching git or GitHub
   kaclm release-bump --version 1.2.0 --base main --dry-run
 """,
@@ -890,7 +898,17 @@ examples:
     release_bump_parser.add_argument(
         "--version",
         default=None,
-        help="Release version or selected component tag (falls back to RELEASE_VERSION env var)",
+        help="Release version or selected component tag, or 'auto' for the unpublished or next version (falls back to RELEASE_VERSION env var)",
+    )
+    release_bump_parser.add_argument(
+        "--check-pypi",
+        metavar="PACKAGE",
+        help="Refuse to bump past a version of PACKAGE that never reached PyPI",
+    )
+    release_bump_parser.add_argument(
+        "--allow-unpublished",
+        action="store_true",
+        help="Abandon an earlier version that was bumped but never published",
     )
     release_bump_parser.add_argument(
         "--base",
@@ -961,6 +979,36 @@ examples:
     add_dry_run_argument(release_bump_parser)
     release_bump_parser.set_defaults(handler=commands.command_release_bump)
 
+    release_verify_parser = subparsers.add_parser(
+        "release-verify",
+        help="Check that the tag, changelog, version files, uv.lock and builds agree",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""\
+examples:
+  # before uploading: everything built from this tag carries its version
+  kaclm release-verify --tag "$GITHUB_REF_NAME" --dist dist
+
+  # check the newest changelog version against the source tree
+  kaclm release-verify
+""",
+    )
+    release_verify_parser.add_argument(
+        "--tag",
+        default=None,
+        help="Release tag; also requires this checkout to be the tagged commit",
+    )
+    release_verify_parser.add_argument(
+        "--version",
+        default=None,
+        help="Version to verify (default: from --tag, else the newest section)",
+    )
+    release_verify_parser.add_argument(
+        "--dist",
+        default=None,
+        help="Directory of built wheels and source distributions to check",
+    )
+    release_verify_parser.set_defaults(handler=commands.command_release_verify)
+
     release_rollback_parser = subparsers.add_parser(
         "release-rollback",
         help="Recover a failed release: delete artifacts and optionally restore notes/versions",
@@ -969,6 +1017,9 @@ examples:
 examples:
   # undo a botched release: delete the GH release + local & remote tag
   kaclm release-rollback --tag v5.2.0 --repository owner/repo --yes
+
+  # publishing failed: remove the tag but keep the version, to release it again
+  kaclm release-rollback --tag v5.2.0 --retry --yes
 
   # preview what would be deleted
   kaclm release-rollback --tag v5.2.0 --repository owner/repo --dry-run
@@ -1035,6 +1086,11 @@ equivalent manual steps:
         "--yes",
         action="store_true",
         help="Confirm the deletion non-interactively (required in CI).",
+    )
+    release_rollback_parser.add_argument(
+        "--retry",
+        action="store_true",
+        help="Keep the bumped version for another attempt; refused if it is already on PyPI",
     )
     release_rollback_parser.add_argument(
         "--restore-unreleased",

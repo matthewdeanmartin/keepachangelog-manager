@@ -12,45 +12,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Release workflow
+# Release, step 2 of 2: publish what was tagged.
 #
-# Triggered when a GitHub Release is published (the draft-release workflow
-# keeps the draft up to date; a human publishes it when ready).
+# "Prepare Release" bumps the version first, so the tag created by publishing the
+# draft GitHub release already contains the version being uploaded. This workflow
+# changes nothing in the repository.
 #
-# Job sequence
-# ────────────
-#   1. bump     Branch off target_commitish, run `release --bump-versions`,
-#               commit CHANGELOG.md + pyproject.toml, push branch, open PR.
-#               This is the ONLY place the version is written into the repo.
-#               All later jobs build from this branch so the dist version
-#               matches the changelog version.
-#
-#   2. build    Check out the bump branch, build the wheel + sdist.
-#               Uploads the dist/ folder as an artifact.
-#
-#   3. publish  Download the artifact and push to PyPI using OIDC (no tokens
-#               stored in the repo).
-#
-# Failure recovery
-# ────────────────
-#   bump fails   → nothing built, nothing published.  Re-run the release.
-#
-#   build fails  → the PR branch exists but nothing was published.
-#                  Close the PR, delete the GitHub Release, fix the build
-#                  issue, then re-publish the GitHub Release to retry.
-#
-#   publish fails → the dist artifact exists and the PR branch is open.
-#                   Option A: re-run only the publish job (GitHub lets you
-#                   re-run a single failed job).
-#                   Option B: close the PR, delete the GitHub Release, then
-#                   re-publish the release to start over cleanly.
-# ─────────────────────────────────────────────────────────────────────────────
+# If it fails, the version is still good. Do not bump it again:
+#   - Temporary problem (PyPI, network): "Re-run failed jobs".
+#   - Code or workflow problem: fix it on main, then run
+#       kaclm release-rollback --tag vX.Y.Z --retry --yes
+#     and run "Create Draft Release". It drafts the same version with the fix.
+#   - Already on PyPI: that version is finished; prepare a new one.
+# See docs/release-recovery.md.
 
 ---
 name: Release
 
-concurrency: changelog
+# Its own group: GitHub cancels a queued run when a newer one joins the group, so
+# sharing one with the draft workflow could drop a release.
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 on:
   release:
@@ -60,81 +43,13 @@ permissions:
   contents: read
 
 jobs:
-
-  # ── 1. Bump versions, commit, push branch, open PR ──────────────────────
-  bump:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-
-    outputs:
-      branch: ${{ steps.release.outputs.branch }}
-      version: ${{ steps.release.outputs.version }}
-
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          # Check out the branch the release targets, not the tag, so the
-          # commit we push can be fast-forward merged back into main.
-          ref: ${{ github.event.release.target_commitish }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Set up Python 3.14
-        uses: actions/setup-python@v7.0.0
-        with: { python-version: '3.14' }
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.3.0
-        with:
-          enable-cache: false
-
-      - name: Sync dependencies
-        run: uv sync --frozen
-
-      - name: Configure git author
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Bump, commit, push branch and open PR
-        id: release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ github.event.release.tag_name }}
-          RELEASE_ID: ${{ github.event.release.id }}
-          BASE_BRANCH: ${{ github.event.release.target_commitish }}
-          REPO: ${{ github.repository }}
-        run: |
-          # One command does everything the bump job used to do in shell:
-          # bump changelog + version files, branch, [skip ci] commit,
-          # --force-with-lease push, and open the release PR. The [skip ci]
-          # decision follows [defaults].skip_ci (default true).
-          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git"
-          VERSION="${RELEASE_VERSION#v}"
-          uv run kaclm release-bump \
-            --version "$VERSION" \
-            --base "$BASE_BRANCH" \
-            --release-id "$RELEASE_ID" \
-            --repository "$REPO" \
-            --open-pr \
-            --title "chore: release ${VERSION}" \
-            --body "Automated release PR for ${VERSION}. Merge once the PyPI publish succeeds." \
-            --github-output --yes
-
-  # ── 2. Build the distribution from the bump branch ──────────────────────
   build:
     runs-on: ubuntu-latest
-    needs: bump
 
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          # Build from the bump branch so pyproject.toml carries the correct
-          # version.  Building from the original tag would give the old version.
-          ref: ${{ needs.bump.outputs.branch }}
-          fetch-depth: 0
+          ref: refs/tags/${{ github.event.release.tag_name }}
           persist-credentials: false
 
       - name: Set up Python 3.14
@@ -152,28 +67,12 @@ jobs:
       - name: Build
         run: uv build --no-sources
 
-      - name: Verify dist version matches release
+      - name: Verify tag, source, lockfile and builds agree
         env:
-          EXPECTED: ${{ needs.bump.outputs.version }}
-        run: |
-          # Check that the wheel filename contains the expected version.
-          WHEEL=$(ls dist/*.whl 2>/dev/null | head -1)
-          if [ -z "$WHEEL" ]; then
-            echo "::error::No wheel found in dist/"
-            exit 1
-          fi
-          if ! echo "$WHEEL" | grep -q "${EXPECTED}"; then
-            echo "::error::Wheel ${WHEEL} does not contain expected version ${EXPECTED}"
-            exit 1
-          fi
-          echo "Verified: ${WHEEL} matches version ${EXPECTED}"
+          TAG: ${{ github.event.release.tag_name }}
+        run: uv run kaclm release-verify --tag "$TAG" --dist dist
 
-      # Fail here, in the build job, rather than in `publish` where a metadata
-      # problem is invisible until after the release is already tagged.
-      # 6.7.0 was built, tagged and green, yet never reached PyPI: the publish
-      # action's bundled twine rejected Metadata-Version 2.5 (which hatchling
-      # emits for PEP 639 license metadata). This runs the same validation the
-      # upload does, one job earlier and with a readable error.
+      # Runs the upload's own metadata validation one job earlier.
       - name: Validate distribution metadata
         run: uv run --with 'twine>=7' twine check --strict dist/*
 
@@ -183,9 +82,9 @@ jobs:
           name: packages
           path: dist/
           if-no-files-found: error
-          retention-days: 1
+          # Long enough to re-run only the publish job days later.
+          retention-days: 30
 
-  # ── 3. Publish to PyPI via OIDC ─────────────────────────────────────────
   publish:
     runs-on: ubuntu-latest
     needs: build
@@ -206,3 +105,5 @@ jobs:
         uses: pypa/gh-action-pypi-publish@v1.14.2
         with:
           verbose: 'true'
+          # A re-run after a partial upload sends only the missing files.
+          skip-existing: 'true'

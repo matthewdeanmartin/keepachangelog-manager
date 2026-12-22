@@ -3,6 +3,7 @@
 """Changelog"""
 
 import html
+import re
 from collections import OrderedDict
 from collections.abc import Mapping
 from contextlib import suppress
@@ -21,6 +22,7 @@ from changelogmanager.change_types import (
     VersionCore,
 )
 from changelogmanager.config import get_versioning_markdown
+from changelogmanager.document import DocumentParts, split_document
 from changelogmanager.file_updates import atomic_write_text
 from changelogmanager.release_plan import (
     PLAN_KEY,
@@ -77,13 +79,21 @@ class Changelog:
         changelog: Optional[dict[str, Any]] = None,
         versioning_scheme: str = "semver",
         initial_version: Optional[str] = None,  # pylint: disable=redefined-outer-name
+        source_text: Optional[str] = None,
     ) -> None:
         """Constructor.
 
         ``initial_version`` optionally overrides the version proposed for a
         project's very first release (default ``0.0.1`` for semver). Configure
         it via ``[versioning].initial_version`` to start at, say, ``0.1.0``.
+
+        ``source_text`` is the file this changelog was read from. Its header and
+        unrelated link references are reproduced verbatim when rendering; without
+        it (a new changelog) the standard header is generated.
         """
+        self.document: DocumentParts | None = (
+            split_document(source_text) if source_text else None
+        )
         self.changelog_file_path = file_path
         self.changelog = changelog if changelog else {}
         self.versioning_scheme = normalize_scheme(versioning_scheme)
@@ -439,7 +449,7 @@ class Changelog:
             )
 
         # Strip `v` from the provided version tag
-        if override_version and override_version.startswith("v"):
+        if override_version and re.match(r"v[0-9]", override_version):
             override_version = override_version[1:]
 
         try:
@@ -529,6 +539,34 @@ class Changelog:
             "Prepared release %s for %s", target_version, self.changelog_file_path
         )
 
+    def fold_unreleased(self, version: str) -> int:
+        """Moves [Unreleased] into the prepared-but-unpublished ``version``.
+
+        Used when a release attempt failed and the fix should ship under the
+        version that was already bumped. Returns the number of entries added.
+        """
+        target = self.changelog.get(version)
+        if target is None or self.released_versions()[0] != version:
+            raise logging.Error(
+                file_path=self.get_file_path(),
+                message=f"Version '{version}' is not the newest section, so it cannot take new entries",
+            )
+        unreleased = self.changelog.get(UNRELEASED_ENTRY, {})
+        added = 0
+        for change_type, entries in list(unreleased.items()):
+            if change_type == "metadata":
+                continue
+            bucket = target.setdefault(change_type, [])
+            new = [entry for entry in entries if entry not in bucket]
+            bucket.extend(new)
+            added += len(new)
+        if get_plan(self.changelog) is None:
+            self.changelog.pop(UNRELEASED_ENTRY, None)
+        else:
+            self.changelog[UNRELEASED_ENTRY] = {"metadata": unreleased["metadata"]}
+        target["metadata"]["release_date"] = datetime.now().strftime("%Y-%m-%d")
+        return added
+
     def version(self) -> VersionValue:
         """Returns the last released version"""
         logger.log(
@@ -584,6 +622,14 @@ class Changelog:
                 with suppress(ValueError):
                     first = parse_version(self.initial_version_override, "pep440")
             return suggest_pep440(self.changelog, first)
+
+        if self.versioning_scheme == "any":
+            raise logging.Error(
+                file_path=self.get_file_path(),
+                message=(
+                    'versioning.scheme = "any" cannot suggest the next version; pass it explicitly (--version or --override-version)'
+                ),
+            )
 
         if self.has_only_unreleased_version():
             if self.initial_version_override:
@@ -723,7 +769,20 @@ class Changelog:
         """String representation"""
 
         rendered = str(keepachangelog.from_dict(self.changelog))
-        return render_plan(self.render_preamble(rendered), get_plan(self.changelog))
+        if self.document is None:
+            rendered = self.render_preamble(rendered)
+        else:
+            body = rendered.removeprefix(keepachangelog.PREAMBLE).lstrip("\n")
+            if self.document.links:
+                # Join an existing block of version links, or start a new block.
+                has_links = any(
+                    release.get("metadata", {}).get("url")
+                    for release in self.changelog.values()
+                )
+                body += "" if has_links else "\n"
+                body += "\n".join(self.document.links) + "\n"
+            rendered = self.document.header + body
+        return render_plan(rendered, get_plan(self.changelog))
 
     def render_preamble(self, rendered: str) -> str:
         if self.versioning_scheme == "semver":
@@ -734,6 +793,11 @@ class Changelog:
             "Rewriting Keep a Changelog preamble for versioning scheme %s",
             self.versioning_scheme,
         )
+        if self.versioning_scheme == "any":
+            # Claim nothing about version numbers the project does not control.
+            return rendered.split(",\nand this project adheres to ", 1)[0] + (
+                ".\n" + rendered.removeprefix(keepachangelog.PREAMBLE)
+            )
         replacement = f"and this project adheres to {get_versioning_markdown(self.versioning_scheme)}."
         semver_preamble = (
             r"and this project adheres to "

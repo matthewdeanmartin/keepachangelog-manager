@@ -11,7 +11,7 @@ from enum import Enum
 from textwrap import dedent
 from typing import Any, cast
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import changelogmanager.llvm_diagnostics as logging
@@ -127,28 +127,20 @@ class GitHub:
                 url,
                 http_error.code,
             )
-            raise logging.Error(
-                message=dedent(
-                    f"""
+            raise logging.Error(message=dedent(f"""
                 Failure during GitHub request:
                   URL:    {url}
                   Method: {method.value}
                   Status: {http_error.code} {http_error.reason}
                   Data:   {data}
-                  Body:   {response_body or "<empty>"}"""
-                )
-            ) from http_error
+                  Body:   {response_body or "<empty>"}""")) from http_error
         except URLError as url_error:
             logger.error("GitHub API request failed for %s %s", method.value, url)
-            raise logging.Error(
-                message=dedent(
-                    f"""
+            raise logging.Error(message=dedent(f"""
                 Failure during GitHub request:
                   URL:    {url}
                   Method: {method.value}
-                  Data:   {data}"""
-                )
-            ) from url_error
+                  Data:   {data}""")) from url_error
 
     def _get_with_rate_check(
         self, api: str, data: Mapping[str, Any] | None = None
@@ -396,6 +388,16 @@ class GitHub:
             raise logging.Error(message="GitHub did not return PR details")
         return response
 
+    def tag_exists(self, tag: str) -> bool:
+        """Checks the exact tag; matching-refs also returns longer names."""
+        found = self.github_request(
+            method=HttpMethods.GET, api=f"git/matching-refs/tags/{quote(tag, safe='')}"
+        )
+        return any(
+            item.get("ref") == f"refs/tags/{tag}"
+            for item in (found if isinstance(found, list) else [])
+        )
+
     def create_release(
         self,
         changelog: Changelog,
@@ -403,6 +405,7 @@ class GitHub:
         tag_name: str | None = None,
         version: str | None = None,
         notes_version: str = UNRELEASED_ENTRY,
+        target: str | None = None,
     ) -> Mapping[str, Any]:
         """Create or refresh an exact-tag release without deleting assets or human notes."""
         logger.info(
@@ -475,6 +478,8 @@ class GitHub:
             data: dict[str, Any] = {"body": body}
             if existing.get("draft"):
                 data["tag_name"] = tag
+                if target:
+                    data["target_commitish"] = target
             if existing.get("draft") and not draft:
                 data["draft"] = False
             response = self.github_request(
@@ -490,16 +495,17 @@ class GitHub:
                     else False
                 )
             )
+            data = {
+                "tag_name": tag,
+                "name": f"Release {tag}",
+                "draft": draft,
+                "body": body,
+                "prerelease": prerelease,
+            }
+            if target:
+                data["target_commitish"] = target
             response = self.github_request(
-                method=HttpMethods.POST,
-                api="releases",
-                data={
-                    "tag_name": tag,
-                    "name": f"Release {tag}",
-                    "draft": draft,
-                    "body": body,
-                    "prerelease": prerelease,
-                },
+                method=HttpMethods.POST, api="releases", data=data
             )
         if not isinstance(response, Mapping):
             raise logging.Error(

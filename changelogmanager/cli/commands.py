@@ -41,7 +41,7 @@ from changelogmanager.config import (
     write_configuration,
 )
 from changelogmanager.github import GitHub as GitHub  # noqa: F401, PLC0414 # pylint: disable=unused-import # fmt: skip
-from changelogmanager.release_scope import release_scope
+from changelogmanager.release_scope import ReleaseScope, release_scope
 
 # (re-exported; patched in tests)
 from changelogmanager.runtime_logging import VERBOSE, get_logger
@@ -295,9 +295,7 @@ def command_validate(args: argparse.Namespace, ctx: CliContext) -> None:
         return
 
     # --fix mode: re-read with autofix, normalise, and write back.
-    # Under strict, force the preamble backfill so a missing canonical preamble
-    # is repaired rather than only flagged.
-    enforce_preamble = strict or bool(validation_options.get("enforce_preamble", False))
+    enforce_preamble = bool(validation_options.get("enforce_preamble", False))
     preamble_keywords = get_preamble_keywords(config)
     reader = ChangelogReader(
         file_path=ctx.changelog.get_file_path(),
@@ -405,7 +403,7 @@ def _enforce_strict(ctx: CliContext, config: str | None) -> None:
     changelog = keepachangelog.to_dict(
         text.splitlines(keepends=True), show_unreleased=True
     )
-    _raise_on_strict_violations(reader.strict_violations(changelog, text=text))
+    _raise_on_strict_violations(reader.strict_violations(changelog))
 
 
 def _raise_on_strict_violations(violations: list[str]) -> None:
@@ -1059,15 +1057,26 @@ def command_github_release(args: argparse.Namespace, ctx: CliContext) -> None:
         repository,
     )
 
-    if not changelog.has_unreleased() and not getattr(args, "version", None):
+    from changelogmanager.release_state import prepared_version  # noqa: PLC0415
+
+    def skip(reason: str, text: str) -> None:
         emit(
             ctx,
-            text=(
-                f"Skipping GitHub release: no [Unreleased] entries in {changelog.get_file_path()}"
-            ),
+            text=f"Skipping GitHub release: {text}",
             json_key="skipped",
-            json_value="no_unreleased_entries",
+            json_value=reason,
         )
+
+    pending_only = bool(getattr(args, "pending_only", False))
+    if pending_only and args.version:
+        raise logging.Error(message="--pending-only cannot be combined with --version")
+    no_entries = f"no [Unreleased] entries in {changelog.get_file_path()}"
+    if (
+        not changelog.has_unreleased()
+        and not getattr(args, "version", None)
+        and not prepared_version(changelog, scope)
+    ):
+        skip("no_unreleased_entries", no_entries)
         return
 
     token = prompts.resolve_required_value(
@@ -1088,7 +1097,17 @@ def command_github_release(args: argparse.Namespace, ctx: CliContext) -> None:
         dry_run=args.dry_run,
         scope=scope,
         version=getattr(args, "version", None),
+        pending_only=pending_only,
     )
+
+    if result.skipped:
+        if pending_only:
+            skip("no_pending_release", "no version is bumped and waiting for a tag")
+        elif changelog.has_unreleased():
+            skip("version_required", 'versioning.scheme = "any" needs --version')
+        else:
+            skip("no_unreleased_entries", no_entries)
+        return
 
     if result.dry_run:
         print_dry_run(
@@ -1231,6 +1250,16 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
             message="release-bump requires --version (or RELEASE_VERSION)"
         )
 
+    from changelogmanager.actions_git import actions_git  # noqa: PLC0415
+
+    if version == "auto":
+        from changelogmanager.release_state import pending_version  # noqa: PLC0415
+
+        # An unpublished bump is finished before anything newer is considered.
+        with actions_git(args.github_token or os.environ.get("GITHUB_TOKEN")):
+            pending = pending_version(ctx.changelog, scope)
+        version = pending or str(ctx.changelog.suggest_future_version())
+
     # Repository is only needed to open a PR; don't prompt for it otherwise.
     if args.open_pr and not args.dry_run:
         args.repository = prompts.resolve_required_value(
@@ -1277,22 +1306,25 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
         if getattr(args, "github_output", False) and not args.dry_run
         else None
     )
-    result = services.release_bump(
-        changelog=ctx.changelog,
-        version=normalized,
-        base=args.base,
-        branch=branch,
-        repository=args.repository or "",
-        token=token,
-        skip_ci=bool(skip_ci),
-        open_pr=bool(args.open_pr),
-        pr_title=args.title,
-        pr_body=args.body,
-        pyproject_only=bool(getattr(args, "pyproject_only", False)),
-        dry_run=bool(args.dry_run),
-        scope=scope,
-        release_id=args.release_id,
-    )
+    with actions_git(token or args.github_token or os.environ.get("GITHUB_TOKEN")):
+        result = services.release_bump(
+            changelog=ctx.changelog,
+            version=normalized,
+            base=args.base,
+            branch=branch,
+            repository=args.repository or "",
+            token=token,
+            skip_ci=bool(skip_ci),
+            open_pr=bool(args.open_pr),
+            pr_title=args.title,
+            pr_body=args.body,
+            pyproject_only=bool(getattr(args, "pyproject_only", False)),
+            dry_run=bool(args.dry_run),
+            scope=scope,
+            release_id=args.release_id,
+            check_pypi=args.check_pypi,
+            allow_unpublished=bool(args.allow_unpublished),
+        )
 
     ctx.json_payload.update(
         {"component": scope.component, "tag_name": scope.tag(result.version)}
@@ -1315,6 +1347,11 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
         ]
         for candidate in candidates:
             print_dry_run(ctx, f"would bump {candidate}")
+    elif not result.committed:
+        emit(
+            ctx,
+            text=f"{result.version} is already prepared on {result.branch}; publish its draft release",
+        )
     else:
         message = f"Bumped {result.version} on {result.branch}"
         if result.pr_number:
@@ -1338,6 +1375,82 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
     )
     if actions_output is not None:
         write_outputs(actions_output, ctx.json_payload)
+
+
+def prepare_retry(
+    args: argparse.Namespace, scope: ReleaseScope | None, tag: str
+) -> None:
+    """Allows deleting a tag for a second attempt only if nothing was uploaded."""
+
+    from changelogmanager.recovery import pypi_published  # noqa: PLC0415
+    from changelogmanager.release_state import package_name  # noqa: PLC0415
+
+    if (
+        args.restore_unreleased
+        or args.restore_versions
+        or args.resume
+        or args.commit
+        or args.push
+        or args.bump_commit
+    ):
+        raise logging.Error(
+            message="--retry keeps the bumped version and its notes; it cannot be combined with restoration options"
+        )
+    if args.dry_run:
+        return
+    resolved = scope or release_scope(None)
+    package = args.check_pypi or package_name(resolved)
+    version = resolved.version(tag)
+    if package and pypi_published(package, version):
+        raise logging.Error(
+            message=f"{package} {version} is already on PyPI, so {tag} cannot be released again; release a new version"
+        )
+
+
+def command_release_verify(args: argparse.Namespace, ctx: CliContext) -> None:
+    """Checks that tag, changelog, version files, lockfile and builds agree."""
+
+    from changelogmanager.release_state import (  # noqa: PLC0415
+        newest_version,
+        verify_release,
+    )
+
+    scope = release_scope(
+        resolved_config_path(args), getattr(args, "component", "default")
+    )
+    if args.tag and not scope.owns_tag(args.tag):
+        raise logging.Error(
+            message=f"Tag {args.tag!r} does not match component {scope.component!r} ({scope.tag_template})"
+        )
+    requested = args.version or args.tag
+    version = scope.version(requested) if requested else newest_version(ctx.changelog)
+    if not version:
+        raise logging.Error(message="The changelog has no released version to verify")
+    if args.tag and args.version and scope.version(args.tag) != version:
+        raise logging.Error(message="--tag and --version name different versions")
+
+    result = verify_release(
+        ctx.changelog,
+        scope,
+        version,
+        tag=args.tag,
+        dist=Path(args.dist) if args.dist else None,
+    )
+    ctx.json_payload.update(
+        {
+            "version": version,
+            "checked": result.checked,
+            "problems": result.problems,
+        }
+    )
+    for item in result.checked:
+        emit(ctx, text=f"  {item}")
+    if result.problems:
+        raise logging.Error(
+            message=f"Release {version} is inconsistent:\n"
+            + "\n".join(f"  - {problem}" for problem in result.problems)
+        )
+    emit(ctx, text=f"Release {version} is consistent")
 
 
 def command_release_rollback(args: argparse.Namespace, ctx: CliContext) -> None:
@@ -1452,13 +1565,14 @@ def command_release_rollback(args: argparse.Namespace, ctx: CliContext) -> None:
         bool(args.dry_run),
     )
 
-    if args.restore_unreleased or args.restore_versions or args.resume:
+    if args.retry:
+        prepare_retry(args, scope, tag)
+    elif args.restore_unreleased or args.restore_versions or args.resume:
         from changelogmanager.cli.loaders import (
             resolve_changelog_file,
             resolve_versioning_scheme,
         )
         from changelogmanager.recovery import execute_recovery, plan_recovery
-        from changelogmanager.release_scope import ReleaseScope
 
         receipt = Path(args.resume) if args.resume else None
         if receipt:
@@ -1520,7 +1634,7 @@ def command_release_rollback(args: argparse.Namespace, ctx: CliContext) -> None:
             emit(ctx, text=f"Receipt: {result_plan['receipt']}")
         emit(ctx, text=result_plan["publication_check"])
         return
-    if args.commit or args.push or args.bump_commit or args.check_pypi:
+    elif args.commit or args.push or args.bump_commit or args.check_pypi:
         raise logging.Error(
             message="--commit, --push and --bump-commit require a restoration option or --resume"
         )

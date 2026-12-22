@@ -9,7 +9,8 @@ from pathlib import Path
 import tomlkit
 
 import changelogmanager.llvm_diagnostics as logging
-from changelogmanager.file_updates import rollback_file_updates
+from changelogmanager.file_updates import atomic_write_text, rollback_file_updates
+from changelogmanager.lockfile import find_lock, lock_version, set_local_version
 from changelogmanager.runtime_logging import get_logger
 from changelogmanager.vendor.jiggle_version import (
     find_source_files,
@@ -91,6 +92,12 @@ def plan_version_files(
     return candidates
 
 
+def plan_lock_files(paths: list[Path]) -> list[Path]:
+    """Returns lockfiles recording the version of any project in ``paths``."""
+    located = [find_lock(path) for path in paths if path.name == "pyproject.toml"]
+    return list(dict.fromkeys(item[0] for item in located if item))
+
+
 def bump_version_files(
     new_version: str,
     *,
@@ -120,7 +127,7 @@ def bump_version_files(
         version_files=version_files,
     )
     bumped: list[Path] = []
-    with rollback_file_updates(paths):
+    with rollback_file_updates([*paths, *plan_lock_files(paths)]):
         for path in paths:
             before = path.read_bytes()
             updated = (
@@ -134,4 +141,15 @@ def bump_version_files(
                 )
             if path.read_bytes() != before:
                 bumped.append(path)
+        for path in [item for item in bumped if item.name == "pyproject.toml"]:
+            located = find_lock(path)
+            if not located:
+                continue
+            lock, key = located
+            text = lock.read_bytes().decode("utf-8")
+            locked = set_local_version(text, key, lock_version(new_version))
+            if locked != text:
+                atomic_write_text(lock, locked)
+                if lock not in bumped:
+                    bumped.append(lock)
     return bumped

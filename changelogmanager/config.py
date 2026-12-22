@@ -70,6 +70,13 @@ VERSIONING_SCHEMES: dict[str, dict[str, str]] = {
         "markdown": "[Calendar Versioning](https://calver.org/)",
         "keyword": "calendar versioning",
     },
+    # Versions the project does not control. Nothing is claimed about them, so
+    # there is no preamble keyword to require either.
+    "any": {
+        "label": "Any (project-defined)",
+        "markdown": "",
+        "keyword": "",
+    },
 }
 
 # Top-level TOML tables that make up the unwrapped on-disk schema. These are the
@@ -655,7 +662,7 @@ def get_preamble_keywords(config: Optional[str]) -> tuple[str, ...]:
     scheme = get_versioning_scheme(config)
     keyword = VERSIONING_SCHEMES.get(scheme, VERSIONING_SCHEMES["semver"])["keyword"]
     logger.log(VERBOSE, "Using preamble keywords for versioning scheme %s", scheme)
-    return ("keep a changelog", keyword)
+    return ("keep a changelog", keyword) if keyword else ("keep a changelog",)
 
 
 def default_config_path_for_format(config_format: str) -> str:

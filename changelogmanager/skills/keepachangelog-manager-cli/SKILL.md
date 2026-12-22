@@ -37,6 +37,10 @@ Prefer the `changelogmanager` CLI over manual changelog edits when the task maps
 
 ## Guidance
 
+- The text above the first `## ` heading belongs to the project and is never rewritten. Make it true: if the project does not follow Semantic Versioning, or adds its own conventions, say so there. Do not add claims the project does not meet.
+- When a project cannot choose its version numbers, set `versioning.scheme = "any"` instead of forcing them into SemVer. Releasing then needs an explicit version.
+- Bump before tagging: `release-bump --version auto`, merge, then `github-release --pending-only` drafts a release whose tag contains the bumped version.
+- When a release fails, never bump again to get past it. Fix the problem, run `release-rollback --tag TAG --retry`, and release the same version. Use `release-verify --tag TAG --dist dist` before uploading.
 - For failed GitHub releases, use `release-rollback --dry-run` before applying. Add `--restore-unreleased --restore-versions` to recover files, `--bump-commit SHA` for older releases without manifests, and `--commit --push` only when requested. `--no-github`, `--no-local-tag`, and `--no-remote-tag` select deletion steps. Use `--resume PATH` with the original action flags after a partial failure. `--check-pypi PACKAGE` checks publication before applying; dry-run remains offline. Read current `release-rollback --help` because older installed releases support deletion only.
 
 - Use `--dry-run` before mutating files when preview helps

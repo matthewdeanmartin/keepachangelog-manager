@@ -51,4 +51,5 @@ jobs:
       - name: Creating Draft release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: uv run kaclm github-release --repository ${{ github.repository }}
+        # Drafts only a version whose bump is merged, so every draft is safe to publish.
+        run: uv run kaclm github-release --repository "$GITHUB_REPOSITORY" --pending-only

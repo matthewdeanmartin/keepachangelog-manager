@@ -32,8 +32,26 @@ class TaskItem:
     fragment_key: str | None = None
 
 
+# Everyday spellings that dropping a trailing "s" cannot reach.
+CHANGE_TYPE_ALIASES = {
+    "add": "added",
+    "adds": "added",
+    "addition": "added",
+    "additions": "added",
+    "change": "changed",
+    "changes": "changed",
+    "deprecation": "deprecated",
+    "deprecations": "deprecated",
+    "removal": "removed",
+    "removals": "removed",
+    "fix": "fixed",
+    "fixes": "fixed",
+}
+
+
 def canonical_change_type(value: str) -> str | None:
     normalized = value.strip().lower()
+    normalized = CHANGE_TYPE_ALIASES.get(normalized, normalized)
     if normalized in CATEGORIES:
         return normalized
     singular = normalized[:-1] if normalized.endswith("s") else normalized

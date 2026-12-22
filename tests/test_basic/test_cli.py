@@ -24,6 +24,12 @@ class DummyChangelog:
     def get_file_path(self):
         return self.file_path
 
+    def released_versions(self):
+        return []
+
+    def get_versioning_scheme(self):
+        return "semver"
+
     def has_unreleased_section(self):
         return self.has_unreleased_value
 

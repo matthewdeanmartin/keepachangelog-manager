@@ -18,6 +18,7 @@ import changelogmanager.llvm_diagnostics as logging
 from changelogmanager.changelog import Changelog
 from changelogmanager.changelog_reader import ChangelogReader
 from changelogmanager.file_updates import atomic_write_text, rollback_file_updates
+from changelogmanager.lockfile import LOCKFILE, restore_local_versions
 from changelogmanager.release_scope import ReleaseScope
 
 
@@ -171,8 +172,10 @@ def restore_notes(
         "unreleased": unreleased,
         **{key: value for key, value in result.items() if key != "unreleased"},
     }
-    rendered = Changelog(changelog=ordered, versioning_scheme=scheme).render()
-    violations = reader.strict_violations(reader.read(text=rendered), text=rendered)
+    rendered = Changelog(
+        changelog=ordered, versioning_scheme=scheme, source_text=current
+    ).render()
+    violations = reader.strict_violations(reader.read(text=rendered))
     if violations:
         raise logging.Error(
             message="Recovered changelog is invalid: " + "; ".join(violations)
@@ -190,6 +193,8 @@ def plan_recovery(
     restore_unreleased: bool,
     restore_versions: bool,
 ) -> dict[str, Any]:
+    from changelogmanager.services import _run_git
+
     root = root_path()
     name = Path(changelog).resolve().relative_to(root).as_posix()
     if git("status", "--porcelain", "--untracked-files=no"):
@@ -226,7 +231,15 @@ def plan_recovery(
         )
     base = parents[1]
     if data and data.get("base_sha") != base:
-        raise logging.Error(message="Release manifest base differs from bump parent")
+        # Squash-merging the bump after other work landed gives it a later parent.
+        recorded = _run_git(
+            ["merge-base", "--is-ancestor", str(data.get("base_sha")), base],
+            check=False,
+        )
+        if recorded.returncode:
+            raise logging.Error(
+                message="Release manifest base is not part of the bump's history"
+            )
     git("merge-base", "--is-ancestor", sha, "HEAD")
     scope.require_version_files()
     version = scope.version(tag)
@@ -250,7 +263,7 @@ def plan_recovery(
         }
         allowed.update(
             (scope.root.resolve() / item).relative_to(root).as_posix()
-            for item in ("Cargo.toml", "Cargo.lock", "uv.lock")
+            for item in ("Cargo.toml", "Cargo.lock")
         )
     files = []
     for filename in changed:
@@ -258,6 +271,17 @@ def plan_recovery(
             path = safe_path(root, filename)
             current = path.read_text(encoding="utf-8")
             target = restore_notes(previous, bumped, current, version, scheme)
+        elif Path(filename).name == LOCKFILE and restore_versions:
+            path = safe_path(root, filename)
+            current = path.read_text(encoding="utf-8")
+            restored = restore_local_versions(
+                read_at(base, filename), read_at(sha, filename), current
+            )
+            if restored is None:
+                raise logging.Error(
+                    message=f"Version restoration conflicts in {filename}; resolve the changed version manually"
+                )
+            target = restored
         elif filename in allowed and restore_versions:
             path = safe_path(root, filename)
             current = path.read_text(encoding="utf-8")

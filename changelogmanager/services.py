@@ -158,13 +158,14 @@ def release_changelog(
     try:
         targets = [Path(changelog.get_file_path())]
         if bump_versions:
-            targets.extend(
-                plan_version_files(
-                    project_root=scope.root if scope else None,
-                    version_files=scope.version_files if scope else None,
-                    pyproject_only=pyproject_only,
-                )
+            from changelogmanager.version_bumper import plan_lock_files
+
+            version_paths = plan_version_files(
+                project_root=scope.root if scope else None,
+                version_files=scope.version_files if scope else None,
+                pyproject_only=pyproject_only,
             )
+            targets.extend([*version_paths, *plan_lock_files(version_paths)])
         with rollback_file_updates(targets):
             logger.info("Writing released changelog to %s", changelog.get_file_path())
             changelog.write_to_file()
@@ -500,15 +501,18 @@ def seed_components_from_commits(
                 classified = ("changed", commit.subject)
             classified_entries.append(classified)
         path = resolve_config_file(config_path, str(component.get("changelog")))
+        reader = ChangelogReader(
+            file_path=path,
+            enforce_preamble=enforce_preamble,
+            preamble_keywords=preamble_keywords,
+            versioning_scheme=versioning_scheme,
+        )
+        data = reader.read()
         changelog = Changelog(
             file_path=path,
-            changelog=ChangelogReader(
-                file_path=path,
-                enforce_preamble=enforce_preamble,
-                preamble_keywords=preamble_keywords,
-                versioning_scheme=versioning_scheme,
-            ).read(),
+            changelog=data,
             versioning_scheme=versioning_scheme,
+            source_text=getattr(reader, "source_text", None),
         )
         added = apply_classified_to_changelog(changelog, classified_entries)
         if added and not dry_run:
@@ -601,6 +605,11 @@ def plan_changelog_backfill(
     history: ComponentHistory | None = None,
 ) -> Any:
     """Returns a backfill plan (see :func:`changelogmanager.backfill.plan_backfill`)."""
+
+    if changelog.get_versioning_scheme() == "any":
+        raise logging.Error(
+            message='Release history cannot be backfilled with versioning.scheme = "any": its versions have no defined order'
+        )
 
     from changelogmanager.backfill import (  # noqa: PLC0415
         MAX_COMMITS_DEFAULT,
@@ -888,6 +897,7 @@ def validate_one_component(  # pylint: disable=too-many-locals
         file_path=path,
         changelog=fixed,
         versioning_scheme=versioning_scheme,
+        source_text=working_text,
     )
     format_entry = ""
     if formatter is not None:
@@ -956,10 +966,50 @@ def github_release(
     dry_run: bool = False,
     scope: ReleaseScope | None = None,
     version: str | None = None,
+    pending_only: bool = False,
 ) -> GitHubReleaseResult:
-    """Creates or updates a GitHub release from the changelog."""
+    """Creates or updates a GitHub release from the changelog.
 
+    A version that ``release-bump`` prepared and nobody tagged yet comes first:
+    its release targets the current commit, so the tag GitHub creates contains
+    that version. With ``pending_only`` nothing else is ever drafted, which keeps
+    an unprepared release from being published by accident.
+    """
+
+    from changelogmanager.github import GitHub
+    from changelogmanager.recovery import tag_sha
+    from changelogmanager.release_state import prepared_version, verify_release
     from changelogmanager.versioning import parse_version
+
+    target: str | None = None
+    if not version:
+        release_scope_ = scope or ReleaseScope(root=Path.cwd())
+        prepared = prepared_version(changelog, release_scope_)
+        if prepared:
+            prepared_tag = release_scope_.tag(prepared)
+            tagged = (
+                bool(tag_sha(prepared_tag))
+                if dry_run
+                else GitHub(repository=repository, token=token).tag_exists(prepared_tag)
+            )
+            if not tagged:
+                problems = verify_release(changelog, release_scope_, prepared).problems
+                if problems:
+                    raise logging.Error(
+                        message=f"Release {prepared} is not ready to tag: "
+                        + "; ".join(problems)
+                    )
+                version = prepared
+                target = _run_git(["rev-parse", "HEAD"]).stdout.strip()
+                if changelog.has_unreleased():
+                    logging.Warning(
+                        file_path=changelog.get_file_path(),
+                        message=(
+                            f"[Unreleased] entries are not in the {prepared} release notes; run release-bump --version {prepared} to include them"
+                        ),
+                    ).report()
+        if pending_only and not version:
+            return GitHubReleaseResult(skipped=True)
 
     notes_version = UNRELEASED_ENTRY
     if version:
@@ -986,6 +1036,9 @@ def github_release(
     else:
         if not changelog.has_unreleased():
             return GitHubReleaseResult(skipped=True)
+        if changelog.get_versioning_scheme() == "any":
+            logger.warning("No next version can be suggested; pass --version")
+            return GitHubReleaseResult(skipped=True)
         selected = changelog.suggest_future_version()
     tag = scope.tag(str(selected)) if scope else f"v{selected}"
     if dry_run:
@@ -996,12 +1049,12 @@ def github_release(
             tag_name=tag,
         )
 
-    from changelogmanager.github import GitHub
-
     github = GitHub(repository=repository, token=token)
     options: dict[str, Any] = {"tag_name": tag} if scope else {}
     if version:
         options.update(version=str(selected), notes_version=notes_version)
+    if target:
+        options["target"] = target
     release = github.create_release(changelog=changelog, draft=draft, **options)
     release_state = "draft" if bool(release.get("draft", draft)) else "published"
     return GitHubReleaseResult(
@@ -1102,6 +1155,8 @@ def release_bump(
     dry_run: bool = False,
     scope: ReleaseScope | None = None,
     release_id: str | None = None,
+    check_pypi: str | None = None,
+    allow_unpublished: bool = False,
 ) -> ReleaseBumpResult:
     """Bumps the changelog + version files, commits, pushes a branch, opens a PR.
 
@@ -1109,10 +1164,26 @@ def release_bump(
     to live in the ``bump`` job of ``release.yml``: it centralizes the branch,
     ``[skip ci]`` decision, ``--force-with-lease`` push and PR creation so the
     workflow shrinks to a single command and the behaviour is unit-testable.
+
+    A version that was bumped but never published is finished, not skipped:
+    asking for it again folds any new [Unreleased] entries into it, and asking
+    for a different one is refused unless ``allow_unpublished`` is set.
     """
 
     normalized = scope.version(version) if scope else version.lstrip("v")
+    release_scope_ = scope or ReleaseScope(root=Path.cwd())
+    pending = require_no_abandoned_release(
+        changelog,
+        release_scope_,
+        normalized,
+        check_pypi=check_pypi,
+        allow_unpublished=allow_unpublished,
+    )
 
+    if dry_run and pending == normalized:
+        return ReleaseBumpResult(
+            version=normalized, branch=branch, skip_ci=skip_ci, dry_run=True
+        )
     if dry_run:
         release_changelog(
             changelog,
@@ -1136,6 +1207,20 @@ def release_bump(
 
     from changelogmanager.recovery import record_manifest
 
+    if pending == normalized:
+        return _finish_pending_bump(
+            changelog=changelog,
+            version=normalized,
+            base=base,
+            branch=branch,
+            repository=repository,
+            token=token,
+            skip_ci=skip_ci,
+            open_pr=open_pr,
+            pr_title=pr_title,
+            pr_body=pr_body,
+        )
+
     base_sha = _run_git(["rev-parse", "HEAD"]).stdout.strip()
     # 1. Bump changelog + version files on disk (the only place versions are
     #    written into the repo).
@@ -1153,7 +1238,7 @@ def release_bump(
         base_sha=base_sha,
         changelog=changelog.get_file_path(),
         files=released.bumped_files,
-        scope=scope or ReleaseScope(root=Path.cwd()),
+        scope=release_scope_,
         repository=repository,
         release_id=release_id,
     )
@@ -1181,19 +1266,141 @@ def release_bump(
             ),
         )
 
-    suffix = " [skip ci]" if skip_ci else ""
-    _run_git(["commit", "-m", f"chore: release {normalized}{suffix}"])
-
-    result = ReleaseBumpResult(
+    return _commit_and_push_bump(
         version=normalized,
-        branch=branch,
-        committed=True,
-        commit_sha=_run_git(["rev-parse", "HEAD"]).stdout.strip(),
+        subject=f"chore: release {normalized}",
         changed_files=[
             str(changelog.get_file_path()),
             *released.bumped_files,
             str(manifest),
         ],
+        base=base,
+        branch=branch,
+        repository=repository,
+        token=token,
+        skip_ci=skip_ci,
+        open_pr=open_pr,
+        pr_title=pr_title,
+        pr_body=pr_body,
+    )
+
+
+def require_no_abandoned_release(
+    changelog: Changelog,
+    scope: ReleaseScope,
+    version: str,
+    *,
+    check_pypi: str | None,
+    allow_unpublished: bool,
+) -> str | None:
+    """Stops a new bump from burying one that never shipped.
+
+    Returns the version that is bumped but untagged, if any.
+    """
+    from changelogmanager.recovery import pypi_published
+    from changelogmanager.release_state import newest_version, pending_version
+
+    if check_pypi and pypi_published(check_pypi, version):
+        raise logging.Error(
+            message=f"{check_pypi} {version} is already on PyPI and can never be uploaded again; release a new version"
+        )
+
+    has_remote = bool(_run_git(["remote"], check=False).stdout.strip())
+    pending = pending_version(changelog, scope) if has_remote else None
+    if allow_unpublished or pending == version:
+        return pending if pending == version else None
+    if pending:
+        raise logging.Error(
+            message=(
+                f"Version {pending} was bumped but never tagged, so {version} would leave it unpublished. "
+                f"Finish it with --version {pending} (new [Unreleased] entries join it), "
+                "or pass --allow-unpublished to abandon it"
+            )
+        )
+    newest = newest_version(changelog)
+    if check_pypi and newest and not pypi_published(check_pypi, newest):
+        tag = scope.tag(newest)
+        raise logging.Error(
+            message=(
+                f"Version {newest} is tagged but not on PyPI, so {version} would leave it unpublished. "
+                "Re-run the failed release job, or fix the problem and run "
+                f"'kaclm release-rollback --tag {tag} --retry' to release {newest} again. "
+                "Pass --allow-unpublished to abandon it"
+            )
+        )
+    return None
+
+
+def _finish_pending_bump(
+    *,
+    changelog: Changelog,
+    version: str,
+    base: str,
+    branch: str,
+    repository: str,
+    token: str | None,
+    skip_ci: bool,
+    open_pr: bool,
+    pr_title: str | None,
+    pr_body: str | None,
+) -> ReleaseBumpResult:
+    """Adds late entries to a prepared version without bumping it again.
+
+    The release manifest keeps describing the original bump commit, which is what
+    a later rollback has to undo.
+    """
+    path = str(changelog.get_file_path())
+    if not changelog.fold_unreleased(version):
+        logger.info("Version %s is already prepared on %s", version, base)
+        return ReleaseBumpResult(
+            version=version,
+            branch=base,
+            commit_sha=_run_git(["rev-parse", "HEAD"]).stdout.strip(),
+            skip_ci=skip_ci,
+        )
+    changelog.write_to_file()
+    _run_git(["checkout", "-B", branch])
+    _run_git(["add", "--", path])
+    return _commit_and_push_bump(
+        version=version,
+        subject=f"chore: update unpublished release {version}",
+        changed_files=[path],
+        base=base,
+        branch=branch,
+        repository=repository,
+        token=token,
+        skip_ci=skip_ci,
+        open_pr=open_pr,
+        pr_title=pr_title,
+        pr_body=pr_body,
+    )
+
+
+def _commit_and_push_bump(
+    *,
+    version: str,
+    subject: str,
+    changed_files: list[str],
+    base: str,
+    branch: str,
+    repository: str,
+    token: str | None,
+    skip_ci: bool,
+    open_pr: bool,
+    pr_title: str | None,
+    pr_body: str | None,
+) -> ReleaseBumpResult:
+    """Commits what is staged, pushes the branch, and optionally opens the PR."""
+
+    suffix = " [skip ci]" if skip_ci else ""
+    _run_git(["commit", "-m", f"{subject}{suffix}"])
+
+    result = ReleaseBumpResult(
+        version=version,
+        branch=branch,
+        committed=True,
+        commit_sha=_run_git(["rev-parse", "HEAD"]).stdout.strip(),
+        changed_files=changed_files,
         skip_ci=skip_ci,
     )
 
@@ -1220,10 +1427,10 @@ def release_bump(
             raise logging.Error(
                 message="--open-pr requires a GitHub token (pass --github-token or set GITHUB_TOKEN)",
             )
-        title = pr_title or f"chore: release {normalized}"
+        title = pr_title or f"chore: release {version}"
         if skip_ci and "[skip ci]" not in title:
             title = f"{title} [skip ci]"
-        body = pr_body or f"Automated release PR for **{normalized}**."
+        body = pr_body or f"Automated release PR for **{version}**."
         pr = github_pull_request(
             repository=repository,
             token=token,

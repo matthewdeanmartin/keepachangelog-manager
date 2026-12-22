@@ -14,7 +14,7 @@ Upstream project: https://github.com/Colin-b/keepachangelog
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from contextlib import suppress
 from os import PathLike
 from pathlib import Path
@@ -49,6 +49,27 @@ def unlink(value: str) -> str:
     return value.lstrip("[").rstrip("]")
 
 
+def is_section_heading(line: str) -> bool:
+    return line.strip(" \n").startswith("## ")
+
+
+def section_name(line: str) -> str:
+    """Returns the lower-cased release name of a ``## [name] - date`` line."""
+    return unlink(line.strip(" \n")[3:].strip().split(" ", maxsplit=1)[0]).lower()
+
+
+def is_release_link(name: str, versions: Container[str]) -> bool:
+    """Tells a release link from an ordinary Markdown reference such as ``[docs]:``."""
+    if name in versions or name == "unreleased":
+        return True
+    return SEMANTIC_VERSIONING.fullmatch(name) is not None
+
+
+def heading_text(version: str) -> str:
+    """Only the Unreleased placeholder is title-cased; versions keep their case."""
+    return "Unreleased" if version == "unreleased" else version
+
+
 def extract_date(value: str | None) -> str | None:
     if not value:
         return None
@@ -77,13 +98,15 @@ def supported_version_metadata(version: str) -> dict[str, Any]:
 
 
 def add_release(changes: dict[str, dict[str, Any]], line: str) -> dict[str, Any]:
-    release_line = line[3:].lower().strip()
+    release_line = line[3:].strip()
     version, release_date = (
         release_line.split(" ", maxsplit=1)
         if " " in release_line
         else (release_line, None)
     )
     version = unlink(version)
+    if version.lower() == "unreleased":
+        version = "unreleased"
     metadata: dict[str, Any] = {
         "version": version,
         "release_date": extract_date(release_date),
@@ -144,8 +167,13 @@ def parse_to_dict(
     urls: dict[str, str] = {}
     current_release: dict[str, Any] = {}
     category: list[str] = []
+    in_header = True
 
     for raw_line in change_log:
+        # Text above the first release is the author's; see changelogmanager.document.
+        if in_header and not is_section_heading(raw_line):
+            continue
+        in_header = False
         line = raw_line.strip(" \n")
 
         if line.startswith("## "):
@@ -171,7 +199,11 @@ def parse_to_dict(
                 # soft-wrapped continuation of that entry, not a new one.
                 append_continuation(category, line)
 
-    for version, url in urls.items():
+    names = {name.lower(): name for name in changes}
+    for link, url in urls.items():
+        if not is_release_link(link, names):
+            continue
+        version = names.get(link, link)
         changes.setdefault(version, {"metadata": {"version": version}})["metadata"][
             "url"
         ] = url
@@ -217,7 +249,7 @@ def from_dict(changes: dict[str, dict[str, Any]]) -> str:
 
     for current_release in changes.values():
         metadata = current_release["metadata"]
-        content += f"\n## [{metadata['version'].capitalize()}]"
+        content += f"\n## [{heading_text(metadata['version'])}]"
 
         if metadata.get("release_date"):
             content += f" - {metadata['release_date']}"
@@ -242,7 +274,7 @@ def from_dict(changes: dict[str, dict[str, Any]]) -> str:
         metadata = current_release["metadata"]
         if not metadata.get("url"):
             continue
-        urls_content.append(f"[{metadata['version'].capitalize()}]: {metadata['url']}")
+        urls_content.append(f"[{heading_text(metadata['version'])}]: {metadata['url']}")
 
     if urls_content:
         content += "\n"

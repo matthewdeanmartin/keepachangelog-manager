@@ -1,5 +1,45 @@
 # Recovering a failed GitHub release
 
+## Release the same version again
+
+This is the usual answer. A version that never reached PyPI is still available, so do
+not bump past it.
+
+| What failed | State | What to do |
+|---|---|---|
+| Prepare Release | Nothing merged, no tag | Fix `main` and run it again. It reuses the version and branch. |
+| Create Draft Release | Bump merged, no tag | Fix `main`; the next push drafts the same version. |
+| Release, temporary problem (PyPI, network) | Tagged | **Re-run failed jobs**. Built files are kept for 30 days. |
+| Release, code or workflow problem | Tagged | Fix `main`, then use `--retry` below. |
+| Release, after some files were uploaded | Tagged, on PyPI | **Re-run failed jobs** to send the rest. If that cannot work, release a new version: PyPI never accepts a changed file. |
+
+Re-running a job uses the workflow and code from the tag, so it cannot pick up a fix.
+To move the version to the fixed commit:
+
+```bash
+kaclm release-rollback --tag v1.2.0 --retry --dry-run   # preview
+kaclm release-rollback --tag v1.2.0 --retry --yes
+```
+
+`--retry` deletes the GitHub release and tag but keeps the bumped version and its notes.
+It refuses if that version is already on PyPI, looking up the `[project]` name from
+`pyproject.toml` (or `--check-pypi PACKAGE`). Projects without a package name are not
+checked. Then run **Create Draft Release**, or push to `main`, and publish the new draft.
+
+If the fix added `[Unreleased]` entries, run **Prepare Release** first. It adds them to the
+unpublished version instead of creating another one.
+
+`release-bump` guards against piling up versions. It refuses a new version while the newest
+one is bumped but untagged, or, with `--check-pypi PACKAGE`, tagged but missing from PyPI.
+`--allow-unpublished` abandons that version deliberately.
+
+The untagged check relies on the manifest that `release-bump` commits under
+`.kaclm/releases/`, so old versions that were never tagged are not affected.
+
+## Undo the version bump as well
+
+Use this only when the version should not be released at all.
+
 Use a forward recovery commit when a failed release has already merged its version bump. The recovery command restores release metadata while keeping later fixes. It never rewrites shared branch history or removes packages from PyPI.
 
 Preview an older release using its original bump commit (not the merge commit):

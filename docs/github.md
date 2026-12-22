@@ -55,16 +55,14 @@ from configuration; the checkbox cannot distinguish alpha, beta, rc, or dev.
 
 GitHub `published` is the event for publishing either a stable release or a
 prerelease, including from a draft. It means the GitHub release is published,
-not that an upload to PyPI has succeeded. The repository's workflow listens for
-`published` and retains the intentional subsequent version-bump PR.
+not that an upload to PyPI has succeeded.
 
 ### Actions outputs
 
 `release-bump --github-output` writes `version`, `branch`, `component`, `tag_name`,
 `commit_sha`, and available PR details directly to `$GITHUB_OUTPUT`, removing
 JSON extraction from workflow shell. Use `${{ steps.release.outputs.branch }}`
-in subsequent steps. Dry runs do not write outputs. Git author and remote push
-credentials remain the workflow's responsibility.
+in subsequent steps. Dry runs do not write outputs.
 
 
 ## `github-pr`
@@ -113,78 +111,47 @@ jobs:
 
 ## Workflows in this repository
 
-### `create_draft_release.yml`
+Releases happen in this order, so the tag always contains the version it names:
 
-This workflow runs on pushes to `main` and manual dispatch.
+1. Run **Prepare Release** (`prepare_release.yml`) from the Actions tab. It bumps
+   the changelog, version files and `uv.lock` on a branch, then tests and builds
+   that branch. A pull request opens only if everything passes.
+1. Merge the pull request.
+1. **Create Draft Release** (`create_draft_release.yml`) runs on the push to `main`
+   and drafts a GitHub release that targets that commit.
+1. Open **Releases**, review the draft, and click **Publish release**. GitHub creates
+   the tag, and `release.yml` builds it and uploads to PyPI.
 
-It:
+`github-release --pending-only` drafts nothing until a bump is merged, so a draft on
+the Releases page is always safe to publish. Until you publish it, each push to `main`
+moves the draft to the newest commit.
 
-1. checks out the repository with full history
-1. installs Python 3.14 and `uv`
-1. runs `uv sync --frozen`
-1. runs `uv run changelogmanager github-release --repository ${{ github.repository }}`
+Do not add `[skip ci]` to the release pull request: merging it would skip step 3.
+`release-bump --no-skip-ci` and `github-pr --no-skip-ci` leave it out.
 
-It does **not** rewrite `CHANGELOG.md`. It only keeps the GitHub draft release
-in sync with the current `[Unreleased]` section.
+### Upgrading from the tag-first workflow
 
-### `release.yml`
+Older versions of this page published the GitHub release first and bumped afterwards.
+Tags made that way contain the *previous* version, which breaks anyone who builds from
+the tag. Existing `release-bump` options still work, so workflows can move one at a time.
+Delete any leftover draft created from `[Unreleased]` when you switch, and leave existing
+tags where they are: downstream packagers may have pinned their checksums.
 
-This workflow runs when a GitHub Release is published.
+### `release-verify`
 
-It is intentionally split into three jobs:
+```sh
+kaclm release-verify --tag "$GITHUB_REF_NAME" --dist dist
+```
 
-1. `bump`
-1. `build`
-1. `publish`
+Fails before anything is uploaded if the tag is not the checked-out commit, the changelog
+has no such section, or `pyproject.toml`, `uv.lock`, or any built file carries another
+version. Versions are compared by meaning, so `5.4.0-rc.1` matches `5.4.0rc1`.
 
-#### `bump`
+### Git identity and credentials
 
-- checks out the release target branch, not the tag
-- syncs with the `jiggle` extra
-- runs `uv run changelogmanager release --override-version "$VERSION" --bump-versions --yes`
-- commits the updated changelog/version files to `release/bump-<release-id>`
-- pushes that branch
-- opens or updates the release PR with `github-pr`
-
-This is the only place the workflow writes the released version back into the
-repository.
-
-#### `build`
-
-- checks out the bump branch
-- builds the wheel and sdist with `uv build --no-sources`
-- verifies the wheel filename contains the expected release version
-- uploads `dist/` as the `packages` artifact
-
-#### `publish`
-
-- downloads the `packages` artifact
-- publishes to PyPI via OIDC using `pypa/gh-action-pypi-publish`
-
-No long-lived PyPI token is stored in the repository.
-
-## Why the job order matters
-
-`pyproject.toml` contains a static version string. The bump job must happen
-before the build job so built artifacts carry the same version number that was
-released in the changelog and on GitHub.
-
-## Triggering a release in this repository
-
-1. merge unreleased changelog entries to `main`
-1. let `create_draft_release.yml` refresh the GitHub draft release
-1. open **Releases** on GitHub
-1. open the current draft release
-1. click **Edit**
-1. review the title, notes, and target branch
-1. save any edits to the draft
-1. click **Publish release**
-
-Publishing the release fires the `release` event and starts `release.yml`.
-
-If you are new to GitHub Releases, this UI flow is easy to miss: the draft must
-be opened from the Releases page and published there. Creating the draft alone
-does not trigger the release workflow.
+Inside GitHub Actions, `release-bump` supplies the bot's git author and uses
+`GITHUB_TOKEN` to push over HTTPS. It writes neither to the checkout, and it leaves
+alone anything the workflow already configured.
 
 ## Other GitHub Actions in this repository
 
@@ -207,11 +174,8 @@ fails with `403 Resource not accessible by integration`.
 
 ## Failure recovery
 
-| Job that fails | State of the world | Recovery |
-|---|---|---|
-| `bump` | Nothing built, nothing published, no PR branch to merge | Fix the issue and publish the GitHub Release again |
-| `build` | PR branch exists, nothing published | Close the PR, delete the GitHub Release, fix the build issue, and publish again |
-| `publish` | PR branch exists and artifacts were built, nothing on PyPI | Re-run `publish`, or close the PR, delete the release, fix the issue, and publish again |
+A failed release does not use up its version. See
+[Failed release recovery](release-recovery.md).
 
 ## Independent packages in a monorepo
 
@@ -225,19 +189,18 @@ With the `core`/`plugin` configuration in that guide and pending plugin notes:
 # Preview the next draft and its component-specific tag.
 kaclm --component plugin --json github-release --repository owner/repo --dry-run
 
-# Publish/update only this component's draft release.
-kaclm --component plugin github-release --repository owner/repo
-
-# After publication, prepare its version bump and PR.
-# Replace this example tag with the tag actually published.
+# Prepare its version bump and PR.
 kaclm --component plugin --json release-bump \
-  --version plugin-v0.1.0 --base main \
+  --version auto --base main --no-skip-ci \
   --repository owner/repo --open-pr --yes
+
+# After merging, draft the release for the bumped commit.
+kaclm --component plugin github-release --repository owner/repo --pending-only
 ```
 
-The second command creates or refreshes a draft; publish it in GitHub, or add
-`--release` to publish immediately. The release-bump step promotes the selected
-component's local `[Unreleased]` notes and changes its owned version files.
+The release-bump step promotes the selected component's local `[Unreleased]` notes and
+changes its owned version files. The last command creates or refreshes a draft; publish
+it in GitHub, or add `--release` to publish immediately.
 
 `github-release` refreshes the selected tag in place and preserves sibling drafts.
 `release-bump` accepts either the matching tag or a bare version. Its generated branch
@@ -248,8 +211,8 @@ same version do not collide. The JSON result includes `component`, `tag_name`, `
 `release --bump-versions` and both commands' dry runs use the same file selection. A release
 bump refuses pre-existing tracked edits and stages only its changelog and changed version
 files, rather than every tracked modification. Untracked log/output files are not committed.
-Run release commands from inside the intended Git repository. Shared lockfiles and changes
-to dependency constraints are not updated by this feature.
+Run release commands from inside the intended Git repository. In a `uv.lock`, only the
+released project's own version changes; dependency constraints are not updated.
 
 If you already promoted a local changelog section, publish those notes explicitly
 with `--version VERSION`. For PEP 440 prereleases, set the shared versioning scheme

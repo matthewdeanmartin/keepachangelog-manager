@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from string import Formatter
 from typing import Any
@@ -19,6 +19,12 @@ class ReleaseScope:
     version_files: tuple[Path, ...] | None = None
     tag_template: str = "v{version}"
     monorepo: bool = False
+    # versioning.scheme = "any": versions need not start with a digit.
+    free_versions: bool = False
+
+    def version_pattern(self) -> str:
+        first = "[0-9A-Za-z]" if self.free_versions else "[0-9]"
+        return first + r"[0-9A-Za-z._!+-]*"
 
     def tag(self, version: str) -> str:
         return self.tag_template.format(component=self.component, version=version)
@@ -31,7 +37,7 @@ class ReleaseScope:
 
     def tag_pattern(self) -> str:
         prefix, suffix = self.tag_parts()
-        return re.escape(prefix) + r"[0-9][0-9A-Za-z._!+-]*" + re.escape(suffix)
+        return re.escape(prefix) + self.version_pattern() + re.escape(suffix)
 
     def owns_tag(self, tag: str) -> bool:
         return re.fullmatch(self.tag_pattern(), tag) is not None
@@ -45,7 +51,7 @@ class ReleaseScope:
         prefix, suffix = self.tag_parts()
         if re.fullmatch(self.tag_pattern(), value):
             return value[len(prefix) : len(value) - len(suffix) if suffix else None]
-        if re.fullmatch(r"[0-9][0-9A-Za-z._!+-]*", value):
+        if re.fullmatch(self.version_pattern(), value):
             return value
         raise logging.Error(
             message=f"Version/tag {value!r} does not match component {self.component!r} ({self.tag_template})"
@@ -62,12 +68,17 @@ def release_scope(config: str | None, component: str = "default") -> ReleaseScop
     """Resolve paths from the config directory, never from an incidental working directory."""
     if not config:
         return ReleaseScope(root=Path.cwd())
-    from changelogmanager.config import get_components_from_config
+    from changelogmanager.config import (
+        get_components_from_config,
+        get_versioning_scheme,
+    )
 
     scopes = resolve_release_scopes(config, get_components_from_config(config))
     if component not in scopes:
         raise logging.Error(message=f"Unknown component name: {component}")
-    return scopes[component]
+    return replace(
+        scopes[component], free_versions=get_versioning_scheme(config) == "any"
+    )
 
 
 def resolve_release_scopes(

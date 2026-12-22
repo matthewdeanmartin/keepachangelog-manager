@@ -112,6 +112,32 @@ changelog's computed version. GitHub's Draft/Prerelease/Latest UI controls do no
 select alpha, beta, or rc. Existing release flags are preserved during refresh;
 the changelog remains the source of the version and phase.
 
+## Versions you do not choose
+
+Some projects cannot follow a scheme: the numbers come from an upstream project, a vendor,
+or a customer. Set:
+
+```toml
+[tool.changelogmanager.versioning]
+scheme = "any"
+```
+
+Any version text without spaces or square brackets is then valid, such as `1.2.3.4`,
+`2024a` or `r17`. File order is release order. Because nothing can be calculated from such
+versions, `release` and `release-bump` need an explicit version, and history cannot be
+backfilled. If versions do not start with a digit, also set the component's
+`tag_template = "{version}"` to avoid tags such as `vr17`.
+
+## What the header says is yours
+
+The text above the first `## ` heading is never rewritten, and neither are ordinary link
+references. Use it to say what your project really does, including where it departs from
+Keep a Changelog or Semantic Versioning. `create` writes a standard header as a starting
+point. `validate --strict` does not check it; set `enforce_preamble = true` under
+`[validation]` if you want the standard references to be required.
+
+Text between a version heading and its first `###` section is not supported.
+
 ## Override the version explicitly
 
 ```sh

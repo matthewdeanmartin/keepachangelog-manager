@@ -168,6 +168,8 @@ class ChangelogReader:
         self.preamble_keywords = tuple(
             keyword.lower() for keyword in (preamble_keywords or PREAMBLE_KEYWORDS)
         )
+        # The text last parsed, so a Changelog can keep its author-owned parts.
+        self.source_text: str | None = None
         logger.log(
             VERBOSE,
             "Initialized changelog reader for %s (enforce_preamble=%s)",
@@ -194,6 +196,7 @@ class ChangelogReader:
         elif not text and not Path(self.file_path).is_file():
             return {}
 
+        self.source_text = text
         layout_errors = self.collect_layout_errors(text=text)
         for error in layout_errors:
             error.report()
@@ -222,6 +225,7 @@ class ChangelogReader:
         changelog: dict[str, Any] = keepachangelog.to_dict(
             clean.splitlines(keepends=True), show_unreleased=True
         )
+        self.reject_loose_text(clean, changelog)
         if plan is not None:
             changelog.setdefault(
                 UNRELEASED_ENTRY, {"metadata": {"version": UNRELEASED_ENTRY}}
@@ -239,6 +243,36 @@ class ChangelogReader:
         )
 
         return changelog
+
+    def reject_loose_text(self, text: str, changelog: Mapping[str, Any]) -> None:
+        """Points at text between a version heading and its first change type."""
+
+        if not any("uncategorized" in release for release in changelog.values()):
+            return
+        in_section = False
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                in_section = stripped.startswith("## ")
+                continue
+            if (
+                not in_section
+                or not stripped
+                or keepachangelog.LINK_PATTERN.fullmatch(stripped)
+            ):
+                continue
+            raise logging.Error(
+                file_path=self.file_path,
+                line=line,
+                line_number=logging.Range(start=line_number),
+                column_number=logging.Range(start=1, range=len(line)),
+                message=(
+                    f"line {line_number}: Text is not supported between a version heading and its first change type"
+                ),
+                expectations=(
+                    "Move it under a heading such as '### Changed', or above the first '## ' heading"
+                ),
+            )
 
     def validate_change_heading(
         self, line_number: int, line: str, depth: int, content: str
@@ -534,7 +568,12 @@ class ChangelogReader:
             "".join(lines), self.versioning_scheme, self.file_path
         )
         errors.extend(plan_errors)
-        for line in clean.splitlines(keepends=True):
+        clean_lines = clean.splitlines(keepends=True)
+        header_end = self.header_length(clean_lines)
+        for line in clean_lines:
+            if line_number <= header_end:
+                line_number += 1
+                continue
             errors.extend(list(self.validate_heading(line_number, line)))
             errors.extend(list(self.validate_entry(line_number, line)))
             line_number += 1
@@ -577,7 +616,12 @@ class ChangelogReader:
         fixed_lines: list[str] = []
         applied: list[str] = []
 
-        for line_number, line in enumerate(text.splitlines(keepends=True), start=1):
+        lines = text.splitlines(keepends=True)
+        header_end = self.header_length(lines)
+        for line_number, line in enumerate(lines, start=1):
+            if line_number <= header_end:
+                fixed_lines.append(line)
+                continue
             fixed, line_applied = self.autofix_line(line)
             fixed_lines.append(fixed)
             for message in line_applied:
@@ -594,6 +638,21 @@ class ChangelogReader:
             len(applied),
         )
         return fixed_text, applied
+
+    @staticmethod
+    def header_length(lines: Sequence[str]) -> int:
+        """Counts the lines above the first release, where any Markdown is allowed.
+
+        Without a release heading nothing is known to be a header, so 0.
+        """
+        return next(
+            (
+                index
+                for index, line in enumerate(lines)
+                if keepachangelog.is_section_heading(line)
+            ),
+            0,
+        )
 
     def autofix_line(self, line: str) -> tuple[str, list[str]]:
         newline = "\n" if line.endswith("\n") else ""
@@ -787,9 +846,7 @@ class ChangelogReader:
             ),
         ).report()
 
-    def strict_violations(
-        self, changelog: Mapping[str, Any], text: str | None = None
-    ) -> list[str]:
+    def strict_violations(self, changelog: Mapping[str, Any]) -> list[str]:
         """Returns strict-mode violations as human-readable messages.
 
         Strict mode promotes the strictest community-standard requirements to hard
@@ -802,8 +859,9 @@ class ChangelogReader:
           * **Ordering / empty / duplicate** — the same conditions our default
             checks only *warn* about (versions out of order, ``[Unreleased]`` not on
             top, empty version/section, duplicate entries within a section).
-          * **Canonical preamble** — the Keep a Changelog + SemVer preamble must be
-            present (independent of the ``enforce_preamble`` config knob).
+
+        The header is deliberately not covered: what a project says about its own
+        conventions is its business unless it opts in with ``enforce_preamble``.
         """
 
         violations: list[str] = []
@@ -864,24 +922,6 @@ class ChangelogReader:
                         self._release_content_violations(version, release)
                     )
             is_first_entry = False
-
-        # --- Canonical preamble ------------------------------------------
-        if text is None:
-            try:
-                text = Path(self.file_path).read_text(encoding="UTF-8")
-            except OSError:
-                text = ""
-        head = text.lower()[:1024]
-        expected = (
-            "keep a changelog",
-            {"pep440": "pep 440", "calver": "calendar versioning"}.get(
-                self.versioning_scheme, "semantic versioning"
-            ),
-        )
-        if any(keyword not in head for keyword in expected):
-            violations.append(
-                f"Missing canonical Keep a Changelog preamble (references to Keep a Changelog and {expected[1]})"
-            )
 
         return violations
 

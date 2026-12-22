@@ -85,7 +85,7 @@ Promote `[Unreleased]` to a dated release.
 changelogmanager release [--override-version VERSION] [--yes] [--bump-versions] [--pyproject-only] [--dry-run]
 ```
 
-`--bump-versions` requires the `jiggle` extra.
+`--bump-versions` also updates `pyproject.toml`, `uv.lock` and Python `__version__` strings.
 
 ### `to-json`
 
@@ -277,6 +277,34 @@ Open or update a GitHub pull request.
 ```sh
 changelogmanager github-pr [--repository OWNER/REPO] [--head BRANCH] [--base BRANCH] [--title TEXT] [--body TEXT] [--github-token TOKEN] [--dry-run]
 ```
+
+Add `--pending-only` to draft only a version whose bump is merged but not yet tagged.
+
+### `release-bump`
+
+```sh
+changelogmanager release-bump --version VERSION|auto [--base BRANCH] [--open-pr] [--check-pypi PACKAGE] [--allow-unpublished] [--no-skip-ci] [--github-output] [--yes] [--dry-run]
+```
+
+Bumps the changelog, version files and `uv.lock`, then pushes a release branch. `auto`
+finishes an unpublished version before suggesting a new one.
+
+### `release-verify`
+
+```sh
+changelogmanager release-verify [--tag TAG] [--version VERSION] [--dist DIR]
+```
+
+Exits non-zero if the tag, changelog, version files, `uv.lock` or built files disagree.
+
+### `release-rollback`
+
+```sh
+changelogmanager release-rollback --tag TAG --retry [--check-pypi PACKAGE] [--yes] [--dry-run]
+```
+
+Removes a failed release so the same version can be released again. For the options that
+also undo the bump, see [Failed release recovery](release-recovery.md).
 
 ### `gitlab-release`
 

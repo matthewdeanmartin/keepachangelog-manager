@@ -59,18 +59,20 @@ def load_changelog(
         versioning_scheme,
     )
 
-    changelog_dict = ChangelogReader(
+    reader = ChangelogReader(
         file_path=file_path,
         enforce_preamble=enforce_preamble,
         preamble_keywords=preamble_keywords,
         versioning_scheme=versioning_scheme,
-    ).read()
+    )
+    changelog_dict = reader.read()
     logger.info("Loaded changelog file %s", file_path)
     return Changelog(
         file_path=file_path,
         changelog=changelog_dict,
         versioning_scheme=versioning_scheme,
         initial_version=get_initial_version(config),
+        source_text=getattr(reader, "source_text", None),
     )
 
 
@@ -119,12 +121,7 @@ def load_changelog_for_validate_fix(
 
     file_path = resolve_changelog_file(config, args.component, args.input_file)
     validation_options = get_validation_options(config)
-    strict = bool(getattr(args, "strict", False)) or bool(
-        validation_options.get("strict", False)
-    )
-    # Strict mode requires the canonical preamble, so force its backfill in the
-    # raw-text pass even when the enforce_preamble config knob is off.
-    enforce_preamble = strict or bool(validation_options.get("enforce_preamble", False))
+    enforce_preamble = bool(validation_options.get("enforce_preamble", False))
     preamble_keywords = get_preamble_keywords(config)
     versioning_scheme = resolve_versioning_scheme(config, file_path)
 
@@ -154,6 +151,7 @@ def load_changelog_for_validate_fix(
             file_path=file_path,
             changelog=changelog_dict,
             versioning_scheme=versioning_scheme,
+            source_text=original_text,
         )
 
     # Validate the fixed text via a temp file before touching the real file.
@@ -189,6 +187,7 @@ def load_changelog_for_validate_fix(
         file_path=file_path,
         changelog=changelog_dict,
         versioning_scheme=versioning_scheme,
+        source_text=fixed_text,
     )
 
 

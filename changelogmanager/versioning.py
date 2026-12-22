@@ -17,7 +17,11 @@ from semantic_version import Version as SemverVersion
 
 from changelogmanager.change_types import VersionCore
 
-SUPPORTED_VERSIONING_SCHEMES = {"semver", "pep440", "calver"}
+# "any" is for projects that do not choose their own version numbers (vendored
+# or upstream-dictated releases). Such versions are opaque text: only equality is
+# meaningful, file order is release order, and nothing can suggest the next one.
+SUPPORTED_VERSIONING_SCHEMES = {"semver", "pep440", "calver", "any"}
+ANY_VERSION_PATTERN = re.compile(r"^[^\s\[\]]+$")
 CALVER_PATTERN = re.compile(
     r"^(?P<year>\d{4}|\d{2})(?:[._-](?P<month>0?[1-9]|1[0-2]))?"
     r"(?:[._-](?P<day>0|0?[1-9]|[12]\d|3[01]))?"
@@ -43,6 +47,9 @@ class VersionValue:
 
     def __lt__(self, other: object) -> bool:
         other_value = coerce_same_scheme(other, self.scheme)
+        if self.scheme == "any":
+            # Opaque versions are never "older"; stable sorts keep file order.
+            return False
         return self.sort_key < other_value.sort_key
 
     def __eq__(self, other: object) -> bool:
@@ -72,6 +79,7 @@ def version_scheme_label(scheme: str) -> str:
         "semver": "SemVer",
         "pep440": "PEP 440",
         "calver": "CalVer",
+        "any": "project-defined",
     }.get(scheme, "SemVer")
 
 
@@ -80,6 +88,7 @@ def version_scheme_expectation(scheme: str) -> str:
         "semver": "Use MAJOR.MINOR.PATCH, e.g. '1.2.3' (see https://semver.org)",
         "pep440": "Use a PEP 440 version, e.g. '1.2.3', '1.2rc1', or '2024.4'",
         "calver": "Use a calendar version, e.g. '2024.04.0' or '2024.04.30'",
+        "any": "Use any version text without spaces or square brackets",
     }.get(scheme, "Use MAJOR.MINOR.PATCH, e.g. '1.2.3' (see https://semver.org)")
 
 
@@ -101,6 +110,12 @@ def parse_version(version: str, scheme: str = "semver") -> VersionValue:
             raise ValueError(version) from exc
         return VersionValue(
             raw=str(parsed), scheme=scheme, parsed=parsed, sort_key=(parsed,)
+        )
+    if scheme == "any":
+        if ANY_VERSION_PATTERN.fullmatch(version) is None:
+            raise ValueError(version)
+        return VersionValue(
+            raw=version, scheme=scheme, parsed=version, sort_key=(version,)
         )
 
     match = CALVER_PATTERN.fullmatch(version)
@@ -129,6 +144,8 @@ def parse_version(version: str, scheme: str = "semver") -> VersionValue:
 
 
 def version_metadata(version: VersionValue) -> dict[str, Any]:
+    if version.scheme == "any":
+        return {}
     if version.scheme == "semver":
         parsed = version.parsed
         return {
