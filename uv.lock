@@ -874,7 +874,7 @@ wheels = [
 
 [[package]]
 name = "keepachangelog-manager-fork"
-version = "6.11.0"
+version = "6.11.1"
 source = { editable = "." }
 dependencies = [
     { name = "inquirer" },
