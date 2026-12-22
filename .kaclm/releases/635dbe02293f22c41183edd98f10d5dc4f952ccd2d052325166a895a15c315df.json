@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "tag": "v6.12.0",
+  "version": "6.12.0",
+  "base_sha": "093d57dfa4bc470f8473e1c66088ef9bafbbe209",
+  "component": "default",
+  "repository": "matthewdeanmartin/keepachangelog-manager",
+  "release_id": null,
+  "tag_sha": "",
+  "changelog": "CHANGELOG.md",
+  "version_files": [
+    "pyproject.toml",
+    "uv.lock"
+  ]
+}
