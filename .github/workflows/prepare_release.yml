@@ -68,7 +68,7 @@ jobs:
         run: >-
           uv run kaclm release-bump --version "$VERSION" --base main
           --check-pypi keepachangelog-manager-fork
-          --no-skip-ci --github-output --yes $ABANDON
+          --no-skip-ci --github-output --yes ${ABANDON:+"$ABANDON"}
 
   check:
     runs-on: ubuntu-latest
