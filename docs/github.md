@@ -5,8 +5,16 @@ Actions release flow. For generic validation gates, see [Generic CI](CI.md).
 
 ## `github-release`
 
-`changelogmanager github-release` turns the current `[Unreleased]` section into
-a GitHub release payload.
+`changelogmanager github-release` creates or refreshes a GitHub release from the
+changelog. It picks the version in this order:
+
+1. `--version`, if given
+1. a version that `release-bump` prepared and that has no tag yet; the release targets
+   the current commit, so its tag contains that version
+1. the next version suggested by `[Unreleased]`
+
+The third case is a preview. Publishing it tags source that still has the *old* version, so
+in release automation use `--pending-only`, which allows only the second case.
 
 ```sh
 changelogmanager github-release --repository owner/repo
@@ -18,13 +26,13 @@ publishes immediately instead.
 Behavior summary:
 
 1. reads the GitHub token from `--github-token` or `GITHUB_TOKEN`
-1. validates that `[Unreleased]` exists and can produce a future version
+1. selects the version as described above; for a prepared version, stops if the changelog,
+   version files and `uv.lock` disagree
 1. finds the release with the exact selected tag and updates it in place, or creates it
 1. preserves attached assets, existing titles and provider metadata
-1. generates release notes from `[Unreleased]` using grouped category sections
+1. generates release notes from the selected section using grouped category sections
 
-If `[Unreleased]` has no entries, the command exits `0` with a skip notice unless
-`--version` selects an existing release section.
+If there is nothing to release, the command exits `0` with a skip notice.
 
 Generated notes are enclosed by `<!-- kaclm:release-notes:start -->` and
 `<!-- kaclm:release-notes:end -->`. Refresh replaces only that block. Put human
@@ -61,8 +69,8 @@ not that an upload to PyPI has succeeded.
 
 `release-bump --github-output` writes `version`, `branch`, `component`, `tag_name`,
 `commit_sha`, and available PR details directly to `$GITHUB_OUTPUT`, removing
-JSON extraction from workflow shell. Use `${{ steps.release.outputs.branch }}`
-in subsequent steps. Dry runs do not write outputs.
+JSON extraction from workflow shell. In later steps, read them from the step's `id`, for
+example `${{ steps.bump.outputs.commit_sha }}`. Dry runs do not write outputs.
 
 
 ## `github-pr`
@@ -81,33 +89,10 @@ changelogmanager github-pr \
 If a matching open PR already exists for the same `head` and `base`, the command
 updates its title/body instead of opening a duplicate.
 
-## Example GitHub Actions step
+## Example workflows
 
-The smallest useful example is keeping a draft release synced from
-`[Unreleased]`:
-
-```yaml
-name: Create Draft Release
-on:
-  push:
-    branches: [main]
-
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-      - uses: astral-sh/setup-uv@v8
-      - run: uv sync --frozen
-      - env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: uv run changelogmanager github-release --repository ${{ github.repository }}
-```
+For complete workflows to copy, see
+[Release to PyPI from GitHub Actions](scripting.md#release-to-pypi-from-github-actions).
 
 ## Workflows in this repository
 
@@ -162,7 +147,7 @@ Not all workflows are release workflows:
 
 ## GitHub Actions permission prerequisite
 
-The release workflow opens a pull request with the repository `GITHUB_TOKEN`.
+**Prepare Release** opens a pull request with the repository `GITHUB_TOKEN`.
 Besides the YAML permissions, the repository-level Actions setting must also
 allow this:
 

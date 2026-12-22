@@ -760,7 +760,10 @@ examples:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
-  # create a draft GitHub release from [Unreleased] (default)
+  # in CI, after merging a release-bump: draft that version for this commit
+  changelogmanager github-release --repository "$GITHUB_REPOSITORY" --pending-only
+
+  # draft the bumped version, or else preview the next one from [Unreleased]
   changelogmanager github-release --repository owner/repo
 
   # publish the release immediately instead of leaving it as a draft
@@ -768,9 +771,6 @@ examples:
 
   # preview without calling GitHub
   changelogmanager github-release --repository owner/repo --dry-run
-
-  # typical GitHub Actions step (token comes from GITHUB_TOKEN env var)
-  changelogmanager github-release --repository "$GITHUB_REPOSITORY"
 """,
     )
     github_release_parser.add_argument(
@@ -880,16 +880,9 @@ examples:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
-  # the whole release.yml `bump` job in one command
-  kaclm release-bump \\
-    --version "$RELEASE_VERSION" \\
-    --base "$BASE_BRANCH" \\
-    --release-id "$RELEASE_ID" \\
-    --repository "$GITHUB_REPOSITORY" \\
-    --open-pr --yes
-
-  # prepare the next release, or finish one that was bumped but never published
-  kaclm release-bump --version auto --base main --no-skip-ci --yes
+  # before tagging: prepare the next release, or finish an unpublished one
+  kaclm release-bump --version auto --base main --no-skip-ci \\
+    --repository "$GITHUB_REPOSITORY" --open-pr --yes
 
   # preview locally without touching git or GitHub
   kaclm release-bump --version 1.2.0 --base main --dry-run

@@ -76,8 +76,13 @@ Inside CI, the Releases screen switches to live-call mode messaging.
 - token fields are masked in the UI
 - the screen redacts tokens in the echoed command preview
 
-The release screen also includes an optional `[skip ci]` toggle for workflows
-that turn its output into a release commit.
+The release screen also includes an optional `[skip ci]` toggle for `github-pr`. Turn it
+off for release pull requests: merging a `[skip ci]` commit also skips the workflow that
+drafts the release.
+
+`github-release` drafts a version that is bumped but not yet tagged first. Otherwise it
+drafts a preview from `[Unreleased]`; do not publish that one, because its tag would contain
+the previous version. `release-bump`, `release-verify` and `release-rollback` are CLI-only.
 
 ## When tkinter is missing
 

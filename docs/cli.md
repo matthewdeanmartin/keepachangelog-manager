@@ -264,21 +264,22 @@ Current behavior:
 
 ### `github-release`
 
-Create or update a GitHub release from `[Unreleased]`.
+Create or update a GitHub release. A version that is bumped but not yet tagged comes first;
+otherwise it previews the next version from `[Unreleased]`.
 
 ```sh
-changelogmanager github-release [--repository OWNER/REPO] [--github-token TOKEN] [--draft|--release] [--dry-run]
+changelogmanager github-release [--repository OWNER/REPO] [--github-token TOKEN] [--draft|--release] [--version VERSION] [--pending-only] [--dry-run]
 ```
+
+`--pending-only` drafts only a bumped, untagged version. Use it in release automation.
 
 ### `github-pr`
 
 Open or update a GitHub pull request.
 
 ```sh
-changelogmanager github-pr [--repository OWNER/REPO] [--head BRANCH] [--base BRANCH] [--title TEXT] [--body TEXT] [--github-token TOKEN] [--dry-run]
+changelogmanager github-pr [--repository OWNER/REPO] [--head BRANCH] [--base BRANCH] [--title TEXT] [--body TEXT] [--skip-ci|--no-skip-ci] [--github-token TOKEN] [--dry-run]
 ```
-
-Add `--pending-only` to draft only a version whose bump is merged but not yet tagged.
 
 ### `release-bump`
 

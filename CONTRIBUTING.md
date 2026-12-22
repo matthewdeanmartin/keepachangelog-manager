@@ -50,11 +50,10 @@ uv run changelogmanager validate
 uv run changelogmanager version --reference future
 ```
 
-For release preparation:
+To preview the next release (the **Prepare Release** workflow does the real bump):
 
 ```sh
-uv run changelogmanager release --dry-run
-uv run changelogmanager release --bump-versions --yes
+uv run changelogmanager release --bump-versions --dry-run
 ```
 
 ## Working locally
@@ -92,11 +91,14 @@ Current workflows live in `.github/workflows/`:
 - `release.yml`: runs when that draft is published; builds from the tag, verifies versions, and publishes to PyPI via OIDC
 - `zizmor.yml`: analyzes workflow safety when `.github/**` changes
 
-The release automation is intentionally split:
+The release flow is:
 
-1. keep the draft release notes synced from `[Unreleased]`
-1. publish the GitHub Release when ready
-1. let `release.yml` create the bump branch and PR, build, and publish
+1. merge changelog entries and code to `main`
+1. run **Prepare Release** from the Actions tab; it bumps the version and opens a PR once everything passes
+1. merge that PR and wait for **Create Draft Release**
+1. publish the draft GitHub release, then approve the `pypi` environment when `release.yml` asks
+
+If a release fails, do not bump again; see [Failed release recovery](docs/release-recovery.md).
 
 If you change release behavior, update the docs in `docs/github.md`, `docs/scripting.md`, and `docs/contributing.md` alongside the workflow file.
 
@@ -111,4 +113,4 @@ If you change release behavior, update the docs in `docs/github.md`, `docs/scrip
 
 1. Run `make prerelease`.
 1. Confirm `docs/CHANGELOG.md` is in sync via `make docs-sync` if needed.
-1. Double-check any workflow or release-doc changes against `.github/workflows/release.yml` and `.github/workflows/create_draft_release.yml`.
+1. Double-check any workflow or release-doc changes against `prepare_release.yml`, `create_draft_release.yml` and `release.yml` in `.github/workflows/`.

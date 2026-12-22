@@ -27,6 +27,13 @@ Unlike GitHub, GitLab has no draft-release concept. The command is therefore an 
 
 If `[Unreleased]` has no entries, the command prints a clear skip notice and exits `0`.
 
+> **The tag contains the old version number.** `gitlab-release` reads only `[Unreleased]`, so
+> it tags the source before any version bump. That is fine if your version comes from the tag
+> or lives only in the changelog. If it is written in `pyproject.toml` or source files, merge
+> the bump first, then create the tag and release from the merged commit with GitLab itself.
+> The bump-first flow described in [GitHub automation](github.md) is not available for GitLab
+> yet.
+
 For several independently released packages in one repository, configure them as
 described in [Component Workflows](components.md) and select one with the global
 `--component NAME` option. GitLab uses that component's changelog and tag template.

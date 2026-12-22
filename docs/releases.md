@@ -16,7 +16,7 @@ If your project also stores the version in `pyproject.toml` or Python `__version
 
 ## Automatic version bump
 
-`release` inspects the change types in `[Unreleased]` and bumps the version according to the configured scheme (`semver`, `pep440`, or `calver`):
+`release` inspects the change types in `[Unreleased]` and bumps the version according to the configured scheme (`semver`, `pep440`, or `calver`; for other version numbers, see [Versions you do not choose](#versions-you-do-not-choose)):
 
 | Change type present | Bump |
 |---|---|
@@ -171,6 +171,7 @@ That command:
 1. promotes `[Unreleased]` to the released version in `CHANGELOG.md`
 1. updates `[project] version` in `pyproject.toml`
 1. updates Python `__version__ = "..."` strings unless you opt out
+1. updates your project's own version in `uv.lock`, if there is one
 
 Limit the bump to `pyproject.toml` only:
 
@@ -202,9 +203,16 @@ Typical build sequence:
 
 ```sh
 changelogmanager release --bump-versions --yes
+git commit -am "chore: release 1.3.0"
 uv build
+changelogmanager release-verify --dist dist
+git tag v1.3.0
+git push origin HEAD v1.3.0
 uv publish
 ```
+
+Commit the bump before you tag, so the tag contains the version it names. For releases from
+GitHub Actions, see [GitHub automation](github.md#workflows-in-this-repository).
 
 ## Querying versions
 

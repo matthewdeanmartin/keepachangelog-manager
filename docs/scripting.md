@@ -220,9 +220,9 @@ git add CHANGELOG.md $BUMPED
 
 ______________________________________________________________________
 
-## Typical release.yml patterns
+## GitHub Actions patterns
 
-The most common automation context is a GitHub Actions release job. The examples below assume
+The examples below assume
 `changelogmanager` is installed into the job's virtualenv via `uv`.
 
 ### Minimal: validate on every PR
@@ -235,97 +235,173 @@ The most common automation context is a GitHub Actions release job. The examples
 `--error-format github` makes errors appear as inline annotations on the pull request diff.
 The job fails automatically on exit code `1`.
 
-### Release triggered by publishing a GitHub draft release
+### Release to PyPI from GitHub Actions
 
-This is the pattern used in this repository. A separate workflow keeps a draft release in sync
-with `[Unreleased]` on every push to `main`. When you publish that draft, a `release` event fires
-and the following job runs.
+Requires 6.11.0 or newer. The order matters: **bump, merge, then tag**. If the tag is made
+first, it contains the previous version, and anyone building from the tag gets the wrong one.
+
+These are shortened examples. The workflows this repository runs are
+[`prepare_release.yml`](https://github.com/matthewdeanmartin/keepachangelog-manager/blob/main/.github/workflows/prepare_release.yml),
+[`create_draft_release.yml`](https://github.com/matthewdeanmartin/keepachangelog-manager/blob/main/.github/workflows/create_draft_release.yml) and
+[`release.yml`](https://github.com/matthewdeanmartin/keepachangelog-manager/blob/main/.github/workflows/release.yml).
+Replace `my-package` with your PyPI name.
+
+**1. Prepare** (`prepare_release.yml`). Start it by hand. It opens a pull request only if
+the bumped source tests and builds.
 
 ```yaml
+name: Prepare Release
+on:
+  workflow_dispatch:
+concurrency: prepare-release
+permissions:
+  contents: read
 jobs:
   bump:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
+    outputs:
+      branch: ${{ steps.bump.outputs.branch }}
+      commit_sha: ${{ steps.bump.outputs.commit_sha }}
+      version: ${{ steps.bump.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7.0.1
         with:
-          enable-cache: true
+          ref: main
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen
+      - id: bump
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          uv run kaclm release-bump --version auto --base main
+          --check-pypi my-package --no-skip-ci --github-output --yes
 
-      - name: Install
-        run: uv sync --frozen
-
-      - name: Release changelog and bump versions
-        run: |
-          VERSION="${{ github.event.release.tag_name }}"
-          VERSION="${VERSION#v}"   # strip leading v
-          uv run changelogmanager release \
-            --override-version "$VERSION" \
-            --bump-versions \
-            --yes
-
-      - name: Commit and push bump branch
-        run: |
-          VERSION="${{ github.event.release.tag_name }}"
-          BRANCH="release/bump-${{ github.run_id }}"
-          git checkout -b "$BRANCH"
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md pyproject.toml
-          git commit -m "chore: release ${VERSION}"
-          git push origin "$BRANCH"
-
-      - name: Open or update release PR
-        run: |
-          VERSION="${{ github.event.release.tag_name }}"
-          BRANCH="release/bump-${{ github.run_id }}"
-          uv run changelogmanager github-pr \
-            --repository "${{ github.repository }}" \
-            --head "$BRANCH" \
-            --base "${{ github.event.release.target_commitish }}" \
-            --title "chore: release ${VERSION}"
-
-  build:
+  check:
     needs: bump
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
-          ref: "release/bump-${{ github.run_id }}"
-      - uses: astral-sh/setup-uv@v5
+          ref: ${{ needs.bump.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen
+      - run: uv run pytest
       - run: uv build
-      - uses: actions/upload-artifact@v4
+      - env:
+          VERSION: ${{ needs.bump.outputs.version }}
+        run: uv run kaclm release-verify --version "$VERSION" --dist dist
+
+  pull-request:
+    needs: [bump, check]
+    # The branch is main when this version was already prepared.
+    if: needs.bump.outputs.branch != 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
         with:
-          name: dist
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.bump.outputs.branch }}
+          VERSION: ${{ needs.bump.outputs.version }}
+        run: >-
+          uv run kaclm github-pr --repository "$GITHUB_REPOSITORY"
+          --head "$BRANCH" --base main --no-skip-ci
+          --title "chore: release $VERSION"
+```
+
+**2. Draft** (`create_draft_release.yml`). Runs when the pull request is merged, and does
+nothing on other pushes.
+
+```yaml
+name: Create Draft Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: draft-release
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run kaclm github-release --repository "$GITHUB_REPOSITORY" --pending-only
+```
+
+**3. Publish** (`release.yml`). Runs when you publish the draft, which creates the tag.
+
+```yaml
+name: Release
+on:
+  release:
+    types: [published]
+concurrency: release-${{ github.event.release.tag_name }}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen
+      - run: uv build
+      - env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: uv run kaclm release-verify --tag "$TAG" --dist dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: packages
           path: dist/
+          retention-days: 30
 
   publish:
     needs: build
     runs-on: ubuntu-latest
-    environment: release
+    environment: pypi
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
-          name: dist
+          name: packages
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@v1.14.2
+        with:
+          skip-existing: true
 ```
 
-### Keep a draft GitHub release in sync with `[Unreleased]`
+Common mistakes:
 
-Run this on every push to `main` so reviewers always see the current draft before publishing:
+- **`[skip ci]` on the release commit or pull request.** Merging it skips step 2. Keep
+  `--no-skip-ci`, or set `skip_ci = false` under `[defaults]`.
+- **One `concurrency` group for everything.** GitHub cancels a waiting run when a newer one
+  joins its group, which can drop a release.
+- **Bumping again after a failure.** Release the same version again instead; see
+  [Failed release recovery](release-recovery.md).
 
-```yaml
-- name: Update draft release
-  run: |
-    uv run changelogmanager github-release \
-      --repository "${{ github.repository }}"
-```
+GitHub asks you to approve checks on a pull request opened by a workflow. The checks already
+ran in step 1, so approving them is optional unless your branch rules require them.
 
 ### Validate and auto-fix in CI (opt-in)
 

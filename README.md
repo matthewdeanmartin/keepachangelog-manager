@@ -12,7 +12,7 @@ Python tool to
 It supports these standards
 
 - [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), also known as KACL
-- Semantic Version, PEP 440, Calver
+- Semantic Version, PEP 440, Calver, or your own version numbers
 - Conventional Commits, Gitmoji (for backfill from commit messages)
 
 This is a fork of `keepachangelog-manager`, originally mostly written by KevinDeJong at TomTom International, but now
@@ -76,6 +76,7 @@ Online integration with Git Forge Release pages
 
 - create or update GitHub and GitLab releases
 - open or update a GitHub pull request for release automation
+- bump before tagging, so tags contain the right version, and retry failed releases without using up version numbers
 
 ## Examples
 
@@ -183,6 +184,10 @@ install):
 ```sh
 changelogmanager release --bump-versions --yes
 ```
+
+Commit that change before you create the release tag, so the tag contains the new version. To automate this with GitHub
+Actions, see [GitHub automation](https://keepachangelog-manager.readthedocs.io/en/latest/github/). If a release fails, see
+[failed release recovery](https://keepachangelog-manager.readthedocs.io/en/latest/release-recovery/).
 
 ### 8. Start the next round of tasks
 

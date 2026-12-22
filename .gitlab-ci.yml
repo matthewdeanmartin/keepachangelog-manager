@@ -1,8 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # GitLab CI/CD — release process proof-of-concept
 #
-# Mirrors the GitHub Actions release workflow (.github/workflows/release.yml) on
-# GitLab so we can confirm keepachangelog-manager-fork drives a GitLab release.
+# Exercises the GitLab release commands so we can confirm keepachangelog-manager-fork drives a GitLab release.
 #
 # What it does (NO PyPI publish — deliberately omitted for this PoC):
 #   1. validate  Lint the CHANGELOG.md so a broken changelog stops the pipeline.
@@ -11,6 +10,12 @@
 #                and open a Merge Request back into the default branch.
 #   3. gl-release  Create/update the GitLab Release object from [Unreleased]
 #                  (idempotent upsert; GitLab has no draft state).
+#
+# Known limitation
+# ────────────────
+#   Step 3 tags the current commit, not the bump from step 2, so the tag contains
+#   the previous version. The GitHub workflows bump before tagging; do not copy
+#   this PoC for a project whose version is stored in its source.
 #
 # Trigger
 # ───────

@@ -34,7 +34,10 @@ changelogmanager config init
 
 That interactive setup defaults to `pyproject.toml` and `semver`, then asks whether to enforce the preamble plus the
 default component name and changelog path. If you pick `pep440` or `calver`, future `create` runs use that wording in
-the generated preamble.
+the generated preamble. If your version numbers follow none of these, pick `any`.
+
+The header is a starting point. Edit it to describe what your project really does; the tool
+will not change it back.
 
 ## Already have tagged releases?
 
@@ -93,6 +96,9 @@ The `[Unreleased]` section is renamed to the inferred next version with today's 
 > will drift, and your package will be published under the wrong version number.
 > See [Syncing version strings](releases.md#syncing-version-strings-with---bump-versions)
 > for the full details. This works out of the box — no extra to install.
+>
+> Commit this change **before** you create the release tag. To automate it, see
+> [GitHub automation](github.md).
 
 ## 5. Validate at any time
 

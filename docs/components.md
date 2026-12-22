@@ -179,10 +179,11 @@ release on a different schedule and use the same version number as core.
 
 Publishing GitHub/GitLab releases is a separate operation; see
 [GitHub automation](github.md#independent-packages-in-a-monorepo) and
-[GitLab automation](gitlab.md). Publish from `[Unreleased]` before local promotion;
-GitHub also accepts `--version VERSION` to publish an already released local
-section. Their commands use the selected component's tag template. For rollback,
-preview the selected component's release tag:
+[GitLab automation](gitlab.md). On GitHub, bump first with `release-bump`, merge, then
+draft with `github-release --pending-only`, so the tag contains the component's new
+version. After a local `release`, pass `--version VERSION` instead. These commands use the
+selected component's tag template. For rollback, preview the selected component's release
+tag:
 
 ```sh
 kaclm --component core release-rollback --dry-run
@@ -191,8 +192,9 @@ kaclm --component core release-rollback --dry-run
 Rollback automatically selects a tag from the chosen component's namespace and
 rejects an explicit sibling tag before deleting anything. Run release and rollback
 commands inside the intended Git repository. Release branches and GitHub/GitLab
-releases stay separate per component. Dependency constraints, lockfiles, build
-ordering, and combined releases are outside this feature's scope.
+releases stay separate per component. A bump also updates the component's own version in
+`uv.lock`. Dependency constraints, build ordering, and combined releases are outside this
+feature's scope.
 
 ## Batch validation and CI
 

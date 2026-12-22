@@ -14,7 +14,7 @@ On top of the base parser/serializer, this tool provides:
 
 - **Validation + autofix** with `validate` and `validate --fix`
 - **Interactive and scripted editing** of `[Unreleased]`
-- **Automatic version calculation** for `semver`, `pep440`, and `calver`
+- **Automatic version calculation** for `semver`, `pep440`, and `calver`, plus `any` for versions you do not control
 - **Release promotion** from `[Unreleased]` into dated version sections
 - **Version string syncing** with `release --bump-versions`
 - **Backfill from local and online sources** including git tags, commit intervals, GitHub Releases, merged GitHub PRs, and PyPI history
@@ -23,7 +23,7 @@ On top of the base parser/serializer, this tool provides:
 - **Task and fragment staging workflows** using `TASKS.md`, `changelog.d/`, and `tickets/`
 - **JSON and HTML export**
 - **Bundled skill export**
-- **GitHub and GitLab release automation**
+- **GitHub and GitLab release automation**, including bump-first releases on GitHub and retrying a failed release under the same version
 - **Stored credential support** through the OS keyring
 - **Independent component releases** for repositories with multiple packages
 - **Tkinter GUI** for editing, staging, auditing, backfill, release, and export flows

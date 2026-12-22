@@ -9,8 +9,11 @@ release step into their own pipeline rather than running a live API call locally
 from __future__ import annotations
 
 GITHUB_ACTIONS_RELEASE = """\
-# .github/workflows/release.yml
-name: Changelog Release
+# .github/workflows/create_draft_release.yml
+# Drafts a release once a version bump is merged. Publishing the draft tags that
+# commit. Prepare the bump first with `kaclm release-bump`. Full workflows:
+# https://keepachangelog-manager.readthedocs.io/en/latest/scripting/
+name: Create Draft Release
 on:
   push:
     branches: [main]
@@ -25,10 +28,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install keepachangelog-manager-fork
-      - name: Create GitHub release from CHANGELOG
+      - name: Draft GitHub release for a merged version bump
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: changelogmanager github-release --repository ${{ github.repository }} --release
+        run: changelogmanager github-release --repository ${{ github.repository }} --pending-only
 """
 
 GITHUB_ACTIONS_PR = """\
@@ -56,6 +59,8 @@ jobs:
 
 GITLAB_CI_RELEASE = """\
 # .gitlab-ci.yml
+# Tags the current commit from [Unreleased], before any version bump. Use it only
+# if the version is not stored in your source files.
 changelog_release:
   image: python:3.12
   rules:
