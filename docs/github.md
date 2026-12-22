@@ -158,7 +158,6 @@ alone anything the workflow already configured.
 Not all workflows are release workflows:
 
 - `build_and_test.yml`: full CI on pushes to `main`, pull requests, and manual dispatch
-- `quality_checks.yml`: PR changelog validation
 - `zizmor.yml`: workflow safety analysis when `.github/**` changes
 
 ## GitHub Actions permission prerequisite

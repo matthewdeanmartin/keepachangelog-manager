@@ -1269,7 +1269,7 @@ def release_bump(
     return _commit_and_push_bump(
         version=normalized,
         subject=f"chore: release {normalized}",
-        changed_files=[
+        files=[
             str(changelog.get_file_path()),
             *released.bumped_files,
             str(manifest),
@@ -1364,7 +1364,7 @@ def _finish_pending_bump(
     return _commit_and_push_bump(
         version=version,
         subject=f"chore: update unpublished release {version}",
-        changed_files=[path],
+        files=[path],
         base=base,
         branch=branch,
         repository=repository,
@@ -1380,7 +1380,7 @@ def _commit_and_push_bump(
     *,
     version: str,
     subject: str,
-    changed_files: list[str],
+    files: list[str],
     base: str,
     branch: str,
     repository: str,
@@ -1400,7 +1400,7 @@ def _commit_and_push_bump(
         branch=branch,
         committed=True,
         commit_sha=_run_git(["rev-parse", "HEAD"]).stdout.strip(),
-        changed_files=changed_files,
+        changed_files=files,
         skip_ci=skip_ci,
     )
 

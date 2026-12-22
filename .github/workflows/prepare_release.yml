@@ -87,8 +87,9 @@ jobs:
       - name: Sync dependencies
         run: uv sync --frozen --all-extras
 
-      - name: Test
-        run: make test validate
+      # The same gates as build_and_test.yml, so the PR needs no checks of its own.
+      - name: Run quality gates
+        run: make lint bandit test validate
 
       - name: Build and verify
         env:
@@ -134,4 +135,4 @@ jobs:
           uv run kaclm github-pr --repository "$GITHUB_REPOSITORY"
           --head "$BRANCH" --base main --no-skip-ci
           --title "chore: release $VERSION"
-          --body "Bumps to $VERSION; tests and builds passed. After merging, publish the draft GitHub release to tag this version and upload it."
+          --body "Bumps to $VERSION; lint, tests and builds already passed in Prepare Release, so checks waiting for approval on this PR are optional. After merging, publish the draft GitHub release to tag this version and upload it."

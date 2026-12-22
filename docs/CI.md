@@ -90,7 +90,6 @@ main CI gate to rewrite files for developers.
 This repository currently uses:
 
 - `.github/workflows/build_and_test.yml` for full CI on pushes to `main` and PRs
-- `.github/workflows/quality_checks.yml` for PR changelog validation
 - `.github/workflows/zizmor.yml` for workflow safety checks
 
 Those files are examples of how to combine `uv`, changelog validation, and

@@ -87,9 +87,9 @@ If a test run leaves junk entries in the root `CHANGELOG.md`, treat that as a te
 Current workflows live in `.github/workflows/`:
 
 - `build_and_test.yml`: runs on pushes to `main`, pull requests, and manual dispatch; sets up Python 3.14 plus `uv`, syncs extras, runs `make format`, then `make lint bandit test validate`
-- `quality_checks.yml`: pull-request validation workflow that currently runs `make validate`
-- `create_draft_release.yml`: on pushes to `main`, updates the GitHub draft release from `[Unreleased]`
-- `release.yml`: triggered when a GitHub Release is published; bumps `CHANGELOG.md` and version files, opens or updates the release PR, builds artifacts, and publishes to PyPI through OIDC
+- `prepare_release.yml`: started by hand; bumps the version on a branch, runs every quality gate and a build, then opens the release PR
+- `create_draft_release.yml`: on pushes to `main`, drafts the GitHub release for a merged version bump
+- `release.yml`: runs when that draft is published; builds from the tag, verifies versions, and publishes to PyPI via OIDC
 - `zizmor.yml`: analyzes workflow safety when `.github/**` changes
 
 The release automation is intentionally split:

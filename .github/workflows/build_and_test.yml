@@ -33,6 +33,13 @@ jobs:
       - name: Sync dependencies
         run: uv sync --frozen --all-extras
 
+      - name: Verify workflow dependency locks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.4.1
+          gh actions-lock --verify
+
       - name: Format (auto-fix, never fails)
         run: make format
 

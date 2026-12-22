@@ -89,9 +89,9 @@ If a test run pollutes the root `CHANGELOG.md`, fix the path-resolution or worki
 Current workflows:
 
 - `build_and_test.yml`: full CI on pushes to `main`, pull requests, and manual runs; installs Python 3.14 and `uv`, syncs extras, runs `make format`, then `make lint bandit test validate`
-- `quality_checks.yml`: pull-request changelog validation workflow that currently runs `make validate`
-- `create_draft_release.yml`: updates the GitHub draft release from `[Unreleased]` on pushes to `main`
-- `release.yml`: runs after a GitHub Release is published; bumps the changelog and version files, opens or updates the release PR, builds distributions, and publishes to PyPI via OIDC
+- `prepare_release.yml`: started by hand; bumps the version on a branch, runs every quality gate and a build, then opens the release PR
+- `create_draft_release.yml`: on pushes to `main`, drafts the GitHub release for a merged version bump
+- `release.yml`: runs when that draft is published; builds from the tag, verifies versions, and publishes to PyPI via OIDC
 - `zizmor.yml`: checks workflow safety when `.github/**` changes
 
 The release flow is:

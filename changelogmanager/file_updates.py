@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -33,7 +33,7 @@ def atomic_write_text(path: Path, content: str) -> None:
 
 
 @contextmanager
-def rollback_file_updates(paths: Sequence[Path]) -> Iterator[None]:
+def rollback_file_updates(paths: Sequence[Path]) -> Generator[None]:
     """Restore original bytes on exceptions, not on process/power failure.
 
     Each replacement is atomic; multiple replacements are not a filesystem

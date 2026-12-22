@@ -1385,13 +1385,15 @@ def prepare_retry(
     from changelogmanager.recovery import pypi_published  # noqa: PLC0415
     from changelogmanager.release_state import package_name  # noqa: PLC0415
 
-    if (
-        args.restore_unreleased
-        or args.restore_versions
-        or args.resume
-        or args.commit
-        or args.push
-        or args.bump_commit
+    if any(
+        (
+            args.restore_unreleased,
+            args.restore_versions,
+            args.resume,
+            args.commit,
+            args.push,
+            args.bump_commit,
+        )
     ):
         raise logging.Error(
             message="--retry keeps the bumped version and its notes; it cannot be combined with restoration options"
