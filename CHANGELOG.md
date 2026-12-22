@@ -5,8 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Removed
-- The optional `orjson` backend and its entry in the `fast` and `all` extras. JSON now always uses the standard library.
+### Fixed
+- `release-bump --check-pypi` finishes a newest version that an older process bumped but never tagged or published, instead of blocking the next release.
+
+### Security
+- Stop using `orjson`, which has published memory-safety and data-forgery flaws and no fixed release. JSON now always uses the standard library, and the `fast` and `all` extras no longer install it.
 
 ## [6.11.1] - 2026-12-22
 ### Fixed

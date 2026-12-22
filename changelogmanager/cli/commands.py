@@ -1257,7 +1257,11 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
 
         # An unpublished bump is finished before anything newer is considered.
         with actions_git(args.github_token or os.environ.get("GITHUB_TOKEN")):
-            pending = pending_version(ctx.changelog, scope)
+            pending = (
+                None
+                if args.allow_unpublished
+                else pending_version(ctx.changelog, scope, package=args.check_pypi)
+            )
         version = pending or str(ctx.changelog.suggest_future_version())
 
     # Repository is only needed to open a PR; don't prompt for it otherwise.

@@ -268,6 +268,34 @@ def test_retry_and_rebump_refuse_a_version_already_on_pypi(hub):
     assert bump("1.1.0")[0].exit_code == 1
 
 
+def test_a_version_bumped_by_an_older_process_is_finished(hub):
+    # As left by tag-first workflows: bumped by hand, no manifest, tag or upload.
+    text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+    Path("CHANGELOG.md").write_text(
+        text.replace("## [Unreleased]", "## [1.1.0] - 2025-02-01"), encoding="utf-8"
+    )
+    git("commit", "-am", "old bump that missed pyproject.toml")
+    git("push", "origin", "main")
+    commit_fix("Late fix")
+    result, data = bump()
+    assert result.exit_code == 0, result.output
+    assert data["version"] == "1.1.0"
+    merge(data["branch"])
+    draft()
+    tag = hub.publish()
+    assert tag == "v1.1.0"
+    assert run_cli(["release-verify", "--tag", tag]).exit_code == 0
+    assert "* Late fix" in hub.releases[0]["body"]
+
+
+def test_an_older_unpublished_version_can_be_skipped_on_purpose(hub):
+    hub.on_pypi.clear()
+    assert bump("1.1.0")[0].exit_code == 1
+    result, data = bump("auto", "--allow-unpublished")
+    assert result.exit_code == 0, result.output
+    assert data["version"] == "1.1.0"
+
+
 def test_dry_run_reports_the_pending_version(hub):
     _, data = bump()
     merge(data["branch"])

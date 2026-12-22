@@ -1227,6 +1227,8 @@ def release_bump(
             open_pr=open_pr,
             pr_title=pr_title,
             pr_body=pr_body,
+            scope=release_scope_,
+            pyproject_only=pyproject_only,
         )
 
     base_sha = _run_git(["rev-parse", "HEAD"]).stdout.strip()
@@ -1314,7 +1316,9 @@ def require_no_abandoned_release(
         )
 
     has_remote = bool(_run_git(["remote"], check=False).stdout.strip())
-    pending = pending_version(changelog, scope) if has_remote else None
+    pending = (
+        pending_version(changelog, scope, package=check_pypi) if has_remote else None
+    )
     if allow_unpublished or pending == version:
         return pending if pending == version else None
     if pending:
@@ -1351,14 +1355,42 @@ def _finish_pending_bump(
     open_pr: bool,
     pr_title: str | None,
     pr_body: str | None,
+    scope: ReleaseScope,
+    pyproject_only: bool,
 ) -> ReleaseBumpResult:
-    """Adds late entries to a prepared version without bumping it again.
+    """Adds late entries to an unpublished version without bumping it again.
 
     The release manifest keeps describing the original bump commit, which is what
-    a later rollback has to undo.
+    a later rollback has to undo. A version bumped without a manifest gets one now,
+    so that drafting recognises it, along with any version file that was missed.
     """
+    from changelogmanager.recovery import record_manifest
+    from changelogmanager.release_state import prepared_version
+    from changelogmanager.version_bumper import bump_version_files
+
     path = str(changelog.get_file_path())
-    if not changelog.fold_unreleased(version):
+    adopted: list[str] = []
+    if prepared_version(changelog, scope) is None:
+        base_sha = _run_git(["rev-parse", "HEAD"]).stdout.strip()
+        scope.require_version_files()
+        bumped = bump_version_files(
+            version,
+            pyproject_only=pyproject_only,
+            project_root=scope.root,
+            version_files=scope.version_files,
+            versioning_scheme=changelog.versioning_scheme,
+        )
+        manifest = record_manifest(
+            tag=scope.tag(version),
+            version=version,
+            base_sha=base_sha,
+            changelog=path,
+            files=[str(item) for item in bumped],
+            scope=scope,
+            repository=repository,
+        )
+        adopted = [*(str(item) for item in bumped), str(manifest)]
+    if not changelog.fold_unreleased(version) and not adopted:
         logger.info("Version %s is already prepared on %s", version, base)
         return ReleaseBumpResult(
             version=version,
@@ -1368,11 +1400,11 @@ def _finish_pending_bump(
         )
     changelog.write_to_file()
     _run_git(["checkout", "-B", branch])
-    _run_git(["add", "--", path])
+    _run_git(["add", "--", path, *adopted])
     return _commit_and_push_bump(
         version=version,
         subject=f"chore: update unpublished release {version}",
-        files=[path],
+        files=[path, *adopted],
         base=base,
         branch=branch,
         repository=repository,

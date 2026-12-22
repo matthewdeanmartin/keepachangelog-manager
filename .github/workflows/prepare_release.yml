@@ -22,6 +22,10 @@ on:
         description: "Version, or 'auto' for the unpublished or next version"
         default: auto
         required: true
+      allow_unpublished:
+        description: Abandon an earlier version that never reached PyPI
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,10 +64,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          ABANDON: ${{ inputs.allow_unpublished && '--allow-unpublished' || '' }}
         run: >-
           uv run kaclm release-bump --version "$VERSION" --base main
           --check-pypi keepachangelog-manager-fork
-          --no-skip-ci --github-output --yes
+          --no-skip-ci --github-output --yes $ABANDON
 
   check:
     runs-on: ubuntu-latest

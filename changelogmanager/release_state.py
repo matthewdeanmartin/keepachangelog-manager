@@ -25,6 +25,7 @@ from packaging.utils import (
 from packaging.version import InvalidVersion, Version
 
 import changelogmanager.llvm_diagnostics as logging
+from changelogmanager import recovery
 from changelogmanager.changelog import Changelog
 from changelogmanager.lockfile import find_lock, local_versions, project_name
 from changelogmanager.recovery import git, manifest_name, tag_sha
@@ -64,10 +65,22 @@ def prepared_version(changelog: Changelog, scope: ReleaseScope) -> str | None:
 
 
 def pending_version(
-    changelog: Changelog, scope: ReleaseScope, remote: str = "origin"
+    changelog: Changelog,
+    scope: ReleaseScope,
+    remote: str = "origin",
+    package: str | None = None,
 ) -> str | None:
-    """Returns the prepared version that has no tag on ``remote`` yet."""
+    """Returns the newest version if it still has to be tagged and published.
+
+    A manifest proves ``release-bump`` prepared it. Without one (an older process,
+    or a hand-made bump), absence from the package index is the evidence, so that
+    is only considered when ``package`` says where to look.
+    """
     version = prepared_version(changelog, scope)
+    if version is None and package:
+        newest = newest_version(changelog)
+        if newest and not recovery.pypi_published(package, newest):
+            version = newest
     if version is None or tag_sha(scope.tag(version), remote):
         return None
     return version
