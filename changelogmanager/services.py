@@ -36,6 +36,7 @@ from changelogmanager.config import (
     resolve_config_file,
 )
 from changelogmanager.file_updates import atomic_write_text, rollback_file_updates
+from changelogmanager.release_links import release_link
 from changelogmanager.release_scope import ReleaseScope, release_scope
 from changelogmanager.runtime_logging import VERBOSE, get_logger
 
@@ -133,6 +134,13 @@ def release_changelog(
     original_data = deepcopy(changelog.changelog)
     changelog.release(override_version)
     new_version = str(next(iter(changelog.get())))
+    link = release_link(
+        original_data,
+        new_version,
+        scope.tag(new_version) if scope else f"v{new_version}",
+    )
+    if link:
+        changelog.changelog[new_version]["metadata"]["url"] = link
     logger.info(
         "Prepared release %s for %s",
         new_version,
