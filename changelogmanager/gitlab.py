@@ -11,7 +11,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import changelogmanager.llvm_diagnostics as logging
-from changelogmanager import _json_compat as orjson
+from changelogmanager import _json_compat as json_compat
 from changelogmanager.change_types import CATEGORIES, UNRELEASED_ENTRY
 from changelogmanager.changelog import Changelog
 from changelogmanager.runtime_logging import VERBOSE, get_logger
@@ -80,7 +80,7 @@ class GitLab:
         request = Request(
             method=method.value,
             url=url,
-            data=orjson.dumps(data) if data else None,
+            data=json_compat.dumps(data) if data else None,
             headers=self.headers,
         )
 
@@ -99,7 +99,7 @@ class GitLab:
                 url,
                 len(response),
             )
-            return cast("Optional[Any]", orjson.loads(response))
+            return cast("Optional[Any]", json_compat.loads(response))
         except HTTPError as http_error:
             # 404 on a release lookup simply means "does not exist yet".
             if http_error.code == 404 and method is HttpMethods.GET:
@@ -113,27 +113,19 @@ class GitLab:
                 url,
                 http_error.code,
             )
-            raise logging.Error(
-                message=dedent(
-                    f"""
+            raise logging.Error(message=dedent(f"""
                 Failure during GitLab request:
                   URL:    {url}
                   Method: {method.value}
                   Status: {http_error.code}
-                  Data:   {data}"""
-                )
-            ) from http_error
+                  Data:   {data}""")) from http_error
         except URLError as url_error:
             logger.error("GitLab API request failed for %s %s", method.value, url)
-            raise logging.Error(
-                message=dedent(
-                    f"""
+            raise logging.Error(message=dedent(f"""
                 Failure during GitLab request:
                   URL:    {url}
                   Method: {method.value}
-                  Data:   {data}"""
-                )
-            ) from url_error
+                  Data:   {data}""")) from url_error
 
     def get_release(self, tag_name: str) -> Optional[Mapping[str, Any]]:
         """Returns the release for ``tag_name`` or ``None`` if absent."""

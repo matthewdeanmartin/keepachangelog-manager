@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import changelogmanager.llvm_diagnostics as logging
-from changelogmanager import _json_compat as orjson
+from changelogmanager import _json_compat as json_compat
 from changelogmanager.changelog import Changelog
 from changelogmanager.cli.commands import run_validate_all
 from changelogmanager.cli.config_resolve import (
@@ -77,7 +77,9 @@ def main(  # pylint: disable=too-many-return-statements
             exit_code = run_validate_all(args, ctx, resolved_config)
             if args.json:
                 print(
-                    orjson.dumps(ctx.json_payload, option=orjson.OPT_INDENT_2).decode()
+                    json_compat.dumps(
+                        ctx.json_payload, option=json_compat.OPT_INDENT_2
+                    ).decode()
                 )
             logger.info(
                 "Finished CLI command %s with exit code %d", args.command, exit_code
@@ -94,7 +96,9 @@ def main(  # pylint: disable=too-many-return-statements
             args.handler(args, ctx)
             if args.json:
                 print(
-                    orjson.dumps(ctx.json_payload, option=orjson.OPT_INDENT_2).decode()
+                    json_compat.dumps(
+                        ctx.json_payload, option=json_compat.OPT_INDENT_2
+                    ).decode()
                 )
             logger.info("Finished CLI command %s successfully", args.command)
             return 0
@@ -128,7 +132,9 @@ def main(  # pylint: disable=too-many-return-statements
             args.handler(args, ctx)
             if args.json:
                 print(
-                    orjson.dumps(ctx.json_payload, option=orjson.OPT_INDENT_2).decode()
+                    json_compat.dumps(
+                        ctx.json_payload, option=json_compat.OPT_INDENT_2
+                    ).decode()
                 )
             logger.info("Finished CLI command %s successfully", args.command)
             return 0
@@ -160,8 +166,8 @@ def main(  # pylint: disable=too-many-return-statements
             args.handler(args, context)
             if args.json:
                 print(
-                    orjson.dumps(
-                        context.json_payload, option=orjson.OPT_INDENT_2
+                    json_compat.dumps(
+                        context.json_payload, option=json_compat.OPT_INDENT_2
                     ).decode()
                 )
             logger.info("Finished CLI command %s successfully", args.command)
@@ -201,7 +207,9 @@ def main(  # pylint: disable=too-many-return-statements
         args.handler(args, context)
         if args.json:
             print(
-                orjson.dumps(context.json_payload, option=orjson.OPT_INDENT_2).decode()
+                json_compat.dumps(
+                    context.json_payload, option=json_compat.OPT_INDENT_2
+                ).decode()
             )
         logger.info("Finished CLI command %s successfully", args.command)
         return 0

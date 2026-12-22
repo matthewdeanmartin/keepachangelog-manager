@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 import changelogmanager.llvm_diagnostics as logging
-from changelogmanager import _json_compat as orjson
+from changelogmanager import _json_compat as json_compat
 from changelogmanager.runtime_logging import get_logger
 
 PYPI_API = "https://pypi.org/pypi/{package}/json"
@@ -24,16 +24,12 @@ def get_pypi_releases(package: str) -> list[dict[str, Any]]:
     logger.info("Fetching PyPI release history for %s", package)
     try:
         with urlopen(url) as resp:  # nosec
-            data: dict[str, Any] = orjson.loads(resp.read())
+            data: dict[str, Any] = json_compat.loads(resp.read())
     except HTTPError as exc:
-        raise logging.Error(
-            message=dedent(
-                f"""
+        raise logging.Error(message=dedent(f"""
                 PyPI request failed for package '{package}':
                   URL:    {url}
-                  Status: {exc.code} {exc.reason}"""
-            )
-        ) from exc
+                  Status: {exc.code} {exc.reason}""")) from exc
     except URLError as exc:
         raise logging.Error(
             message=f"PyPI request failed for package '{package}': {url}"

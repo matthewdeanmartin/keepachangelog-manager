@@ -55,15 +55,13 @@ format = [
 ]
 # Fast, C-backed drop-in replacements for the stdlib. Optional because their
 # native wheels are not available on every interpreter (e.g. brand-new CPython
-# releases); the code falls back to stdlib re/json when they are absent.
+# releases); the code falls back to stdlib re when they are absent.
 fast = [
     "google-re2>=1.1.20251105",
-    "orjson>=3.11.5",
 ]
 all = [
     "mdformat>=0.7",
     "google-re2>=1.1.20251105",
-    "orjson>=3.11.5",
 ]
 
 [dependency-groups]
@@ -102,9 +100,8 @@ dev = [
     { include-group = "lint" },
     { include-group = "security" },
     # Install the fast backends in the dev env so day-to-day work exercises the
-    # orjson/re2 code paths (CI on new interpreters tests the stdlib fallback).
+    # re2 code path (CI on new interpreters tests the stdlib fallback).
     "google-re2>=1.1.20251105",
-    "orjson>=3.11.5",
     "dead>=2.1.0",
     "dont-be-lazy>=0.1.0",
     "vulture>=2.16",

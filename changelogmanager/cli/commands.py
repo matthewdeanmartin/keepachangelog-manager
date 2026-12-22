@@ -1930,9 +1930,13 @@ def command_lint_commits(args: argparse.Namespace, ctx: CliContext) -> None:
     if getattr(args, "strict", False) and report.unclassified:
         if args.json:
             # The error path skips the entry-point JSON print, so emit here.
-            from changelogmanager import _json_compat as orjson  # noqa: PLC0415
+            from changelogmanager import _json_compat as json_compat  # noqa: PLC0415
 
-            print(orjson.dumps(ctx.json_payload, option=orjson.OPT_INDENT_2).decode())
+            print(
+                json_compat.dumps(
+                    ctx.json_payload, option=json_compat.OPT_INDENT_2
+                ).decode()
+            )
         raise logging.Error(
             message=(
                 f"{len(report.unclassified)} commit(s) are not classifiable by the '{options.schema}' schema"

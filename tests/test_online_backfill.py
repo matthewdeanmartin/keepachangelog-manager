@@ -329,10 +329,10 @@ def test_get_pypi_releases_parses_response(mocker: pytest.MonkeyPatch) -> None:
             "0.9.0": [],  # no files — should be skipped
         }
     }
-    from changelogmanager import _json_compat as orjson
+    from changelogmanager import _json_compat as json_compat
 
     mock_resp = mocker.MagicMock()
-    mock_resp.read.return_value = orjson.dumps(payload)
+    mock_resp.read.return_value = json_compat.dumps(payload)
     mock_resp.__enter__ = lambda s: s
     mock_resp.__exit__ = mocker.MagicMock(return_value=False)
     mocker.patch("changelogmanager.pypi.urlopen", return_value=mock_resp)

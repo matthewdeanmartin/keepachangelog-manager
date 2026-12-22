@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Optional, cast
 
 import changelogmanager.llvm_diagnostics as logging
-from changelogmanager import _json_compat as orjson
+from changelogmanager import _json_compat as json_compat
 from changelogmanager import _re_compat as re2
 from changelogmanager.change_types import (
     CATEGORIES,
@@ -690,8 +690,8 @@ class Changelog:
             schema_version=schema_version,
             file_path=self.changelog_file_path,
         )
-        # orjson returns bytes; decode to str. OPT_INDENT_2 provides pretty printing.
-        return orjson.dumps(json_data, option=orjson.OPT_INDENT_2).decode()
+        # dumps returns bytes; decode to str. OPT_INDENT_2 provides pretty printing.
+        return json_compat.dumps(json_data, option=json_compat.OPT_INDENT_2).decode()
 
     def write_to_html(self, file: str, version: Optional[str] = None) -> None:
         """Stores the Changelog file in HTML format."""
