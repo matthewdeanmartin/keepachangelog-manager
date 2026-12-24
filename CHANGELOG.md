@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- Release Node.js, Rust, Tauri and Python packages together or on independent schedules. List each component's version files to update its manifests, matching npm and Cargo lockfile entries, and custom version strings.
+- Check installers and archives with `release-verify --artifacts` or configure artifact globs per component. Each pattern must match files carrying the release version.
+- In Tkinter, configure the active component's version files, tag template and artifact globs, override the release version, verify builds and limit GitHub releases to pending versions.
+
+### Fixed
+- Saving Tkinter settings preserves sibling components and their release settings. Opening a configuration selects a configured changelog even when no component is named `default`.
+- Previewing or cancelling a release in Tkinter leaves the changelog and unsaved edits intact.
+
 ## [6.12.0] - 2026-12-22
 ### Fixed
 - `release-bump --check-pypi` finishes a newest version that an older process bumped but never tagged or published, instead of blocking the next release.

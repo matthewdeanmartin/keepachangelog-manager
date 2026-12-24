@@ -9,6 +9,7 @@ The public contract preserved from the previous single-module GUI is
 
 from __future__ import annotations
 
+import argparse
 import sys
 from typing import Any
 
@@ -27,7 +28,7 @@ logger = get_logger(__name__)
 __all__ = ["run_gui", "add_gui_subcommand", "gui_handler"]
 
 
-def run_gui() -> int:
+def run_gui(args: argparse.Namespace | None = None) -> int:
     """Launch the Tkinter GUI. Returns a process exit code."""
 
     if TK_IMPORT_ERROR is not None or tk is None:
@@ -60,7 +61,7 @@ def run_gui() -> int:
     )  # pylint: disable=import-outside-toplevel
 
     logger.info("Starting Tkinter main loop")
-    AppController(root)
+    AppController(root, args)
     root.mainloop()
     return 0
 
@@ -72,7 +73,7 @@ def add_gui_subcommand(subparsers: Any) -> None:
     gui_parser.set_defaults(handler=gui_handler, is_gui=True)
 
 
-def gui_handler(_args: Any, _ctx: Any) -> None:
+def gui_handler(args: Any, _ctx: Any) -> None:
     """Argparse handler for the 'gui' subcommand."""
 
-    sys.exit(run_gui())
+    sys.exit(run_gui(args))

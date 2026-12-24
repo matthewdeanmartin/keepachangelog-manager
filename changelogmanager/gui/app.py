@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import tkinter as tk
 from functools import partial
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -47,12 +48,16 @@ SCREEN_CLASSES: tuple[type[Screen], ...] = (
 class AppController:  # pylint: disable=too-many-instance-attributes
     """Owns the root window and orchestrates screens and shared state."""
 
-    def __init__(self, root: tk.Tk) -> None:
+    def __init__(self, root: tk.Tk, args: argparse.Namespace | None = None) -> None:
         self.root = root
         self.root.title("Changelog Manager")
         self.root.geometry("1180x780")
 
         self.state = AppState()
+        if args is not None:
+            self.state.config_path = args.config or self.state.config_path
+            self.state.component = args.component
+            self.state.error_format = args.error_format or self.state.error_format
 
         # Shared input controls (also exposed via the File menu).
         self.input_file_var = tk.StringVar(value=self.state.input_file)
@@ -80,6 +85,10 @@ class AppController:  # pylint: disable=too-many-instance-attributes
             screen = screen_class(self.container, self)
             self.screens[screen_class.title] = screen
 
+        self.select_configured_component()
+        if args is not None and args.input_file:
+            self.input_file_var.set(args.input_file)
+            self.reload()
         self.show_screen(EditScreen.title)
         mode = "CI" if running_in_ci() else "local"
         self.set_status(
@@ -200,6 +209,7 @@ class AppController:  # pylint: disable=too-many-instance-attributes
             width=8,
             state="readonly",
         ).pack(side=tk.LEFT, padx=4)
+        self.dry_run_var.trace_add("write", self.sync_dry_run)
         dry_run_check = ttk.Checkbutton(row2, text="Dry run", variable=self.dry_run_var)
         dry_run_check.pack(side=tk.LEFT, padx=12)
         add_tooltip(
@@ -211,6 +221,9 @@ class AppController:  # pylint: disable=too-many-instance-attributes
     # ------------------------------------------------------------------
     # State sync
     # ------------------------------------------------------------------
+    def sync_dry_run(self, *_args: str) -> None:
+        self.state.dry_run = self.dry_run_var.get()
+
     def sync_state_from_vars(self) -> None:
         """Pushes the shared top-panel controls into AppState."""
 
@@ -313,7 +326,19 @@ class AppController:  # pylint: disable=too-many-instance-attributes
         )
         if path:
             self.config_var.set(path)
+            self.select_configured_component()
+
+    def select_configured_component(self) -> None:
+        """Open a configured changelog even when no component is named default."""
+        if not self.config_var.get().strip():
+            return
+        names = self.configured_component_names()
+        if not names:
             self.reload()
+            return
+        if self.component_var.get() not in names:
+            self.component_var.set("default" if "default" in names else names[0])
+        self.on_component_selected()
 
     def open_config(self) -> None:
         self.sync_state_from_vars()
@@ -425,9 +450,5 @@ class AppController:  # pylint: disable=too-many-instance-attributes
 
         self.config_var.set(config_path)
         self.component_var.set(name.strip())
-        self.input_file_var.set(changelog.strip())
-        if tasks_file:
-            self.tasks_file_var.set(tasks_file)
-        self.refresh_component_choices()
-        self.reload()
+        self.on_component_selected()
         self.set_status(f"Added component '{name.strip()}' to {config_path}")

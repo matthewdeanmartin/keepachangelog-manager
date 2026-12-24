@@ -44,7 +44,7 @@ def main(  # pylint: disable=too-many-return-statements
                 run_gui,
             )  # pylint: disable=import-outside-toplevel
 
-            return run_gui()
+            return run_gui(args)
 
         config_arg = args.config if isinstance(args.config, str) else None
         resolved_config = resolve_config(config_arg)

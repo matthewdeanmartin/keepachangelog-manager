@@ -73,6 +73,11 @@ changelog_release:
 """
 
 SAMPLES: dict[str, str] = {
+    "release-verify": """# After checkout and build, before uploading
+- name: Verify release files
+  run: |
+    kaclm release-verify --tag "$GITHUB_REF_NAME" --artifacts "dist/*.exe" --artifacts "dist/*.deb"
+""",
     "github-release": GITHUB_ACTIONS_RELEASE,
     "github-pr": GITHUB_ACTIONS_PR,
     "gitlab-release": GITLAB_CI_RELEASE,

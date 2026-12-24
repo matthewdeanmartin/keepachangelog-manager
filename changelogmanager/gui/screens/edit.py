@@ -16,18 +16,23 @@ references.
 from __future__ import annotations
 
 import tkinter as tk
+from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
 
 from changelogmanager.change_types import TYPES_OF_CHANGE, UNRELEASED_ENTRY
 from changelogmanager.changelog import Changelog
+from changelogmanager.document import DocumentParts
 from changelogmanager.file_updates import atomic_write_text
 from changelogmanager.gui.screens.base import Screen
 from changelogmanager.gui.widgets import ScrollableFrame
 from changelogmanager.release_plan import PHASES, get_plan
+from changelogmanager.release_scope import ReleaseScope, release_scope
 from changelogmanager.runtime_logging import get_logger
+from changelogmanager.services import release_changelog
 from changelogmanager.vendor.keepachangelog import PREAMBLE
+from changelogmanager.version_bumper import plan_lock_files, plan_version_files
 
 logger = get_logger(__name__)
 
@@ -392,107 +397,146 @@ class EditScreen(
         if not changelog.has_unreleased():
             messagebox.showinfo("Release", "No [Unreleased] entries to release.")
             return
-        # Persist any in-editor edits first so the CLI release sees them.
-        if not self.save_document():
-            return
         try:
-            future = str(changelog.suggest_future_version())
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            future = "?"
-            logger.warning("Could not suggest version: %s", exc)
-
-        bump, pyproject_only = self.prompt_release_options(future)
-        if bump is None:
-            return  # cancelled
-
-        from changelogmanager.gui.cli_runner import (
-            run_cli,
-        )  # pylint: disable=import-outside-toplevel
-
-        argv: list[str] = []
-        if self.app_state.config_path:
-            argv += ["--config", self.app_state.config_path]
-        argv += ["--component", self.app_state.component]
-        argv += ["--error-format", self.app_state.error_format]
-        argv += ["--input-file", self.app_state.input_file, "release", "--yes"]
-        if bump:
-            argv.append("--bump-versions")
-            if pyproject_only:
-                argv.append("--pyproject-only")
-        if self.app_state.dry_run:
-            argv.append("--dry-run")
-
-        code, output = run_cli(argv)
-        if code != 0:
-            messagebox.showerror(
-                "Release failed", output.strip() or f"release exited {code}"
+            scope = release_scope(self.app_state.config_path, self.app_state.component)
+            future = (
+                ""
+                if changelog.versioning_scheme == "any"
+                else str(changelog.suggest_future_version())
             )
-            self.status(f"Release failed (exit {code})")
+            options = self.prompt_release_options(future, scope)
+            if options is None:
+                return
+            override, bump, pyproject_only = options
+            preview = self.app_state.dry_run
+            # Run the same service as the CLI against unsaved entries. A preview
+            # or rejected release must leave both disk and the live model alone.
+            model = deepcopy(changelog)
+            header = self.prologue.get("1.0", "end-1c").rstrip("\n")
+            if header != self.current_prologue():
+                model.document = DocumentParts(
+                    header=header + "\n\n",
+                    links=model.document.links if model.document else (),
+                )
+            result = release_changelog(
+                model,
+                override or None,
+                bump_versions=bump,
+                pyproject_only=pyproject_only,
+                dry_run=preview,
+                scope=scope,
+            )
+            files = [str(model.get_file_path()), *result.bumped_files]
+            if preview and bump:
+                paths = plan_version_files(
+                    project_root=scope.root,
+                    version_files=scope.version_files,
+                    patterns=scope.patterns,
+                    pyproject_only=pyproject_only,
+                )
+                files.extend(
+                    str(p) for p in [*paths, *plan_lock_files(paths, scope.root)]
+                )
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            messagebox.showerror("Release failed", str(getattr(exc, "message", exc)))
+            self.status("Release failed")
             return
-        if output.strip():
-            messagebox.showinfo("Release", output.strip())
-        self.status(
-            f"Released {future}" + (" (dry run)" if self.app_state.dry_run else "")
+        if not preview:
+            self.controller.reload()
+        title = ("Preview" if preview else "Released") + f" {scope.tag(result.version)}"
+        self.status(title)
+        messagebox.showinfo(
+            title,
+            ("Candidate files\n" if preview else "Updated files\n") + "\n".join(files),
         )
-        self.controller.reload()
 
-    def prompt_release_options(self, future: str) -> tuple[bool | None, bool]:
-        """Confirms the release and collects the version-bump options.
-
-        Returns ``(bump, pyproject_only)``; ``bump`` is ``None`` when the user
-        cancels.
-        """
-
+    def prompt_release_options(
+        self, future: str, scope: ReleaseScope
+    ) -> tuple[str, bool, bool] | None:
+        """Show the active component's release targets before writing anything."""
         dialog = tk.Toplevel(self.controller.root)
-        dialog.title("Release")
+        dialog.title(f"Release {scope.component}")
         dialog.transient(self.controller.root)
         dialog.grab_set()
-
+        body = ttk.Frame(dialog, padding=14)
+        body.pack(fill=tk.BOTH, expand=True)
         ttk.Label(
-            dialog,
-            text=f"Promote [Unreleased] to {future}?",
+            body,
+            text=f"{scope.component}  ·  {self.app_state.input_file}",
             font=("", 10, "bold"),
-        ).pack(anchor="w", padx=12, pady=(12, 6))
-
+            wraplength=480,
+        ).pack(anchor="w")
+        ttk.Label(
+            body,
+            text=(
+                f"Version or tag (suggested {future})"
+                if future
+                else "Version or tag (required)"
+            ),
+        ).pack(anchor="w", pady=(10, 2))
+        version = ttk.Entry(body, width=44)
+        version.pack(fill=tk.X)
+        version.focus_set()
         bump_var = tk.BooleanVar(value=False)
-        pyproject_var = tk.BooleanVar(value=False)
-        bump_check = ttk.Checkbutton(
-            dialog,
-            text="Bump versions (pyproject.toml + __version__)",
-            variable=bump_var,
+        only_var = tk.BooleanVar(value=False)
+        bump = ttk.Checkbutton(
+            body, text="Update version files and companion lockfiles", variable=bump_var
         )
-        bump_check.pack(anchor="w", padx=12)
-        pyproject_check = ttk.Checkbutton(
-            dialog,
-            text="pyproject.toml only (skip Python source files)",
-            variable=pyproject_var,
+        bump.pack(anchor="w", pady=(12, 2))
+        if scope.version_files:
+            details = "\n".join(
+                str(path.relative_to(scope.root)) for path in scope.version_files
+            )
+        elif scope.monorepo:
+            details = (
+                "Configure version files for this component before enabling updates."
+            )
+            bump.state(["disabled"])
+        else:
+            details = (
+                "Automatic Python discovery. Configure other files in Configuration."
+            )
+        ttk.Label(body, text=details, wraplength=460, justify=tk.LEFT).pack(
+            anchor="w", padx=20
         )
-        pyproject_check.pack(anchor="w", padx=30)
-
-        def sync_pyproject() -> None:
-            pyproject_check.state(["!disabled"] if bump_var.get() else ["disabled"])
-
-        sync_pyproject()
-        bump_check.configure(command=sync_pyproject)
-
-        result: dict[str, bool] = {}
+        if scope.version_files is None or any(
+            p.name == "pyproject.toml" for p in scope.version_files
+        ):
+            only = ttk.Checkbutton(
+                body,
+                text="Limit updates to pyproject.toml and its lockfile",
+                variable=only_var,
+            )
+            only.pack(anchor="w", padx=20, pady=4)
+            only.state(["disabled"])
+            bump.configure(
+                command=lambda: only.state(
+                    ["!disabled"] if bump_var.get() else ["disabled"]
+                )
+            )
+        result: dict[str, tuple[str, bool, bool]] = {}
 
         def confirm() -> None:
-            result["bump"] = bump_var.get()
-            result["pyproject_only"] = pyproject_var.get()
+            result["options"] = (
+                version.get().strip(),
+                bump_var.get(),
+                bump_var.get() and only_var.get(),
+            )
             dialog.destroy()
 
-        button_row = ttk.Frame(dialog)
-        button_row.pack(fill=tk.X, padx=12, pady=12)
-        ttk.Button(button_row, text="Release", command=confirm).pack(side=tk.RIGHT)
-        ttk.Button(button_row, text="Cancel", command=dialog.destroy).pack(
+        buttons = ttk.Frame(body)
+        buttons.pack(fill=tk.X, pady=(14, 0))
+        ttk.Button(
+            buttons,
+            text="Preview" if self.app_state.dry_run else "Release",
+            command=confirm,
+        ).pack(side=tk.RIGHT)
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(
             side=tk.RIGHT, padx=6
         )
-
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
         self.controller.root.wait_window(dialog)
-        if "bump" not in result:
-            return None, False
-        return result["bump"], result["pyproject_only"]
+        return result.get("options")
 
     # ------------------------------------------------------------------
     # Prologue / links helpers

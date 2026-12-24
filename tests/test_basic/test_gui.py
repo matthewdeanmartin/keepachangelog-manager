@@ -11,6 +11,7 @@ import changelogmanager.gui as gui_package
 from changelogmanager.gui.app import SCREEN_CLASSES, AppController
 from changelogmanager.gui.screens.backfill import BackfillScreen
 from changelogmanager.gui.screens.components import ComponentsScreen
+from changelogmanager.gui.screens.config_window import ConfigWindow
 from changelogmanager.gui.screens.edit import EditScreen
 from changelogmanager.gui.screens.fragments_screen import FragmentsScreen
 from changelogmanager.gui.screens.lint_screen import LintScreen
@@ -49,6 +50,164 @@ def gui_root():
 def write_changelog(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(VALID_CHANGELOG, encoding="utf-8")
+
+
+@pytest.fixture
+def mixed_window(gui_root, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for folder in ("desktop", "sdk"):
+        write_changelog(tmp_path / folder / "CHANGELOG.md")
+    Path("desktop/package.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
+    Path("desktop/Cargo.toml").write_text(
+        '[package]\nname="demo"\nversion="1.0.0"\n', encoding="utf-8"
+    )
+    Path("desktop/app.iss").write_text("AppVersion=1.0.0", encoding="utf-8")
+    Path("changelogmanager.toml").write_text(
+        """[[components]]
+name = "desktop"
+changelog = "desktop/CHANGELOG.md"
+version_files = ["desktop/package.json", "desktop/Cargo.toml", {path="desktop/app.iss", pattern="AppVersion={version}"}]
+artifacts = ["dist/*.exe"]
+[[components]]
+name = "sdk"
+changelog = "sdk/CHANGELOG.md"
+tag_template = "sdk-{version}"
+version_files = ["sdk/version.py"]
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "tkinter.messagebox.showerror", lambda *args: pytest.fail(str(args))
+    )
+    return AppController(gui_root)
+
+
+def test_component_settings_keep_other_releases(mixed_window):
+    from changelogmanager.config import get_components_from_config
+
+    config = mixed_window.state.config_path
+    assert mixed_window.state.component == "desktop"
+    before = get_components_from_config(config)
+    dialog = ConfigWindow(mixed_window)
+    dialog.artifacts.insert(tk.END, "\ndist/*.deb")
+    dialog.tag_var.set("app-{version}")
+    dialog.save()
+    desktop, sdk = get_components_from_config(config)
+    assert desktop["version_files"] == before[0]["version_files"]
+    assert desktop["artifacts"] == ["dist/*.exe", "dist/*.deb"]
+    assert desktop["tag_template"] == "app-{version}"
+    assert sdk == before[1]
+    mixed_window.component_var.set("sdk")
+    mixed_window.on_component_selected()
+    dialog = ConfigWindow(mixed_window)
+    assert dialog.name_var.get() == "sdk"
+    dialog.versions.insert(tk.END, "\nsdk/pyproject.toml")
+    dialog.save()
+    saved = get_components_from_config(config)
+    assert saved[0] == desktop
+    assert saved[1]["version_files"] == ["sdk/version.py", "sdk/pyproject.toml"]
+
+
+def test_gui_launch_options_and_custom_only_settings(gui_root, tmp_path, monkeypatch):
+    from changelogmanager.cli.parser import build_parser
+    from changelogmanager.config import get_components_from_config
+
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "project" / "changelogmanager.toml"
+    write_changelog(config.parent / "app.md")
+    config.write_text(
+        '[[components]]\nname="lib"\nchangelog="lib.md"\n'
+        '[[components]]\nname="app"\nchangelog="app.md"\n',
+        encoding="utf-8",
+    )
+    args = build_parser().parse_args(
+        ["--config", str(config), "--component", "app", "-f", "github", "gui"]
+    )
+    controller = AppController(gui_root, args)
+    assert controller.state.component == "app"
+    assert Path(controller.state.input_file) == config.parent / "app.md"
+    assert controller.state.error_format == "github"
+    monkeypatch.setattr(
+        "tkinter.messagebox.showerror", lambda *args: pytest.fail(str(args))
+    )
+    dialog = ConfigWindow(controller)
+    dialog.versions.insert("1.0", '{path="app.iss", pattern="AppVersion={version}"}')
+    dialog.save()
+    assert get_components_from_config(str(config))[1]["version_files"] == [
+        {"path": "app.iss", "pattern": "AppVersion={version}"}
+    ]
+
+
+def test_release_dialog_for_non_python_component(mixed_window, monkeypatch):
+    from tkinter import ttk
+
+    from changelogmanager.release_scope import release_scope
+
+    screen = mixed_window.screens[EditScreen.title]
+    mixed_window.dry_run_var.set(True)
+
+    def select_options(dialog):
+        widgets = dialog.winfo_children()[0].winfo_children()
+        checks = [w for w in widgets if isinstance(w, ttk.Checkbutton)]
+        assert len(checks) == 1
+        checks[0].invoke()
+        next(w for w in widgets if isinstance(w, ttk.Entry)).insert(0, "2.1.0")
+        next(
+            w for w in widgets[-1].winfo_children() if w.cget("text") == "Preview"
+        ).invoke()
+
+    monkeypatch.setattr(mixed_window.root, "wait_window", select_options)
+    scope = release_scope(mixed_window.state.config_path, "desktop")
+    assert screen.prompt_release_options("1.1.0", scope) == ("2.1.0", True, False)
+
+
+def test_editor_mixed_release_cancel_preview_and_apply(mixed_window, monkeypatch):
+    screen = mixed_window.screens[EditScreen.title]
+    files = {
+        path: path.read_bytes() for path in Path.cwd().rglob("*") if path.is_file()
+    }
+    messages = []
+    monkeypatch.setattr(
+        "tkinter.messagebox.showinfo", lambda *args: messages.append(args)
+    )
+    screen.add_message_var.set("Unsaved feature")
+    screen.add_entry()
+    monkeypatch.setattr(screen, "prompt_release_options", lambda *_: None)
+    screen.release()
+    assert all(p.read_bytes() == data for p, data in files.items())
+    monkeypatch.setattr(
+        screen, "prompt_release_options", lambda *_: ("desktop-v2.0.0", True, False)
+    )
+    mixed_window.dry_run_var.set(True)
+    screen.release()
+    assert "Cargo.toml" in messages[-1][1]
+    assert all(p.read_bytes() == data for p, data in files.items())
+    assert mixed_window.state.changelog.has_unreleased()
+    mixed_window.dry_run_var.set(False)
+    screen.release()
+    for name in ("package.json", "Cargo.toml", "app.iss", "CHANGELOG.md"):
+        assert "2.0.0" in (Path("desktop") / name).read_text(encoding="utf-8")
+    assert "Unsaved feature" in Path("desktop/CHANGELOG.md").read_text(encoding="utf-8")
+    assert Path("sdk/CHANGELOG.md").read_text(encoding="utf-8") == VALID_CHANGELOG
+
+
+def test_verify_mixed_artifacts_in_dry_run(mixed_window):
+    mixed_window.dry_run_var.set(True)
+    screen = mixed_window.screens[ReleasesScreen.title]
+    screen.select("release-verify")
+    assert "dist/*.exe" in screen.configured.get()
+    Path("dist").mkdir()
+    Path("dist/app_1.0.0_x64.exe").touch()
+    Path("dist/app-1.0.0.deb").touch()
+    screen.verify_version.set("1.0.0")
+    screen.artifacts.insert("1.0", "dist/*.deb\ndist/*.zip")
+    screen.run_selected()
+    assert "No artifacts matched dist/*.zip" in screen.output.get("1.0", tk.END)
+    Path("dist/app-1.0.0.zip").touch()
+    screen.run_selected()
+    output = screen.output.get("1.0", tk.END)
+    assert "--dry-run" not in output
+    assert output.strip().endswith("[exit 0]")
 
 
 def test_editor_release_plan_preview_save_and_invalid_target(

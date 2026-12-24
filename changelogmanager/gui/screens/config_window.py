@@ -2,9 +2,8 @@
 
 """Modal configuration editor.
 
-Presents the same fields ``config init`` collects (versioning scheme, enforce
-preamble, default component name/changelog) as a form instead of inquirer prompts,
-and writes through the same helpers so the on-disk shape is identical.
+Edits the active component and shared versioning and validation settings.
+Uses the CLI configuration writer to preserve sibling components.
 """
 
 from __future__ import annotations
@@ -14,12 +13,14 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import TYPE_CHECKING
 
-from changelogmanager.cli.prompts import component_defaults
+import tomlkit
+
 from changelogmanager.config import (
     VERSIONING_SCHEMES,
     config_format_from_path,
     default_config_path_for_format,
     get_effective_configuration,
+    toml_scalar,
     write_configuration,
 )
 from changelogmanager.services import build_updated_config
@@ -50,7 +51,17 @@ class ConfigWindow(tk.Toplevel):  # pylint: disable=too-many-instance-attributes
             existing_path = None
         self.existing_path = existing_path
         config = get_effective_configuration(existing_path)
-        name, changelog = component_defaults(config)
+        components = config["project"]["components"]
+        self.index = next(
+            (
+                i
+                for i, item in enumerate(components)
+                if item["name"] == controller.state.component
+            ),
+            0,
+        )
+        active = components[self.index]
+        name, changelog = active["name"], active["changelog"]
 
         scheme = str(
             config.get("project", {}).get("versioning", {}).get("scheme", "semver")
@@ -111,15 +122,38 @@ class ConfigWindow(tk.Toplevel):  # pylint: disable=too-many-instance-attributes
         )
         self.row(
             body,
-            "Default component:",
+            "Active component:",
             ttk.Entry(body, textvariable=self.name_var, width=30),
         )
         self.row(
             body,
-            "Default changelog:",
+            "Changelog:",
             ttk.Entry(body, textvariable=self.changelog_var, width=30),
         )
 
+        self.tag_var = tk.StringVar(value=active.get("tag_template", ""))
+        self.row(
+            body, "Tag template:", ttk.Entry(body, textvariable=self.tag_var, width=46)
+        )
+        self.versions = tk.Text(body, width=48, height=5, wrap=tk.NONE)
+        self.artifacts = tk.Text(body, width=48, height=3, wrap=tk.NONE)
+        self.row(body, "Version files:", self.versions)
+        self.row(body, "Artifact globs:", self.artifacts)
+        self.versions.insert(
+            "1.0",
+            "\n".join(
+                item if isinstance(item, str) else toml_scalar(item)
+                for item in active.get("version_files", [])
+            ),
+        )
+        self.artifacts.insert("1.0", "\n".join(active.get("artifacts", [])))
+        ttk.Label(
+            body,
+            text="One path or glob per line, relative to the config file.\n"
+            "List manifests only. Companion lockfiles update automatically.\n"
+            'Custom file example   {path="app.iss", pattern="AppVersion={version}"}',
+            justify=tk.LEFT,
+        ).grid(row=self.next_row, column=0, columnspan=2, sticky="w", pady=5)
         buttons = ttk.Frame(body)
         buttons.grid(row=99, column=0, columnspan=2, pady=(10, 0), sticky="e")
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(
@@ -145,9 +179,7 @@ class ConfigWindow(tk.Toplevel):  # pylint: disable=too-many-instance-attributes
             "config_format": config_format,
             "versioning_scheme": self.label_to_scheme[self.scheme_var.get()],
             "enforce_preamble": bool(self.enforce_var.get()),
-            "component_name": self.name_var.get().strip() or "default",
-            "changelog_path": self.changelog_var.get().strip() or "CHANGELOG.md",
-            "prompted_components": True,
+            "prompted_components": False,
         }
         updated = build_updated_config(self.base_config, answers)
 
@@ -160,6 +192,26 @@ class ConfigWindow(tk.Toplevel):  # pylint: disable=too-many-instance-attributes
             target = default_config_path_for_format(config_format)
 
         try:
+            active = updated["project"]["components"][self.index]
+            active["name"] = self.name_var.get().strip() or "default"
+            active["changelog"] = self.changelog_var.get().strip() or "CHANGELOG.md"
+            for key in ("version_files", "artifacts", "tag_template"):
+                active.pop(key, None)
+            if self.tag_var.get().strip():
+                active["tag_template"] = self.tag_var.get().strip()
+            for key, widget in (
+                ("version_files", self.versions),
+                ("artifacts", self.artifacts),
+            ):
+                for raw in widget.get("1.0", "end-1c").splitlines():
+                    line = raw.strip()
+                    if line:
+                        value = (
+                            tomlkit.parse("item = " + line).unwrap()["item"]
+                            if key == "version_files" and line.startswith("{")
+                            else line
+                        )
+                        active.setdefault(key, []).append(value)
             write_configuration(str(target), updated)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             messagebox.showerror(
@@ -168,6 +220,7 @@ class ConfigWindow(tk.Toplevel):  # pylint: disable=too-many-instance-attributes
             return
 
         self.controller.config_var.set(str(target))
-        self.controller.reload()
+        self.controller.component_var.set(active["name"])
+        self.controller.on_component_selected()
         self.controller.set_status(f"Saved config: {target}")
         self.destroy()

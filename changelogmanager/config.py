@@ -842,6 +842,14 @@ def serialize_config_toml(config: Mapping[str, Any], *, prefix: str) -> str:
 def toml_scalar(value: Any) -> str:
     """Renders a scalar (str/bool/int) as TOML."""
 
+    # Arrays containing only custom file patterns would otherwise be
+    # serialized as a sequence of standalone tables after the equals sign.
+    if isinstance(value, Mapping):
+        table = tomlkit.inline_table()
+        table.update(value)
+        return str(table.as_string())
+    if isinstance(value, list) and any(isinstance(item, Mapping) for item in value):
+        return "[" + ", ".join(toml_scalar(item) for item in value) + "]"
     return str(tomlkit.item(value).as_string())
 
 

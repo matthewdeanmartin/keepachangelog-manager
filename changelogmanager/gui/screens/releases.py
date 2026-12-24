@@ -17,17 +17,19 @@ from changelogmanager.gui.cli_runner import run_cli
 from changelogmanager.gui.screens.base import Screen
 from changelogmanager.gui.state import running_in_ci
 from changelogmanager.gui.yaml_samples import SAMPLES
+from changelogmanager.release_scope import release_scope
 
 
 class ReleasesScreen(
     Screen
 ):  # pylint: disable=too-many-instance-attributes,too-many-ancestors
-    """Drive github-release / github-pr / gitlab-release."""
+    """Verify local builds and manage GitHub and GitLab releases."""
 
     title = "Releases"
 
     def build_body(self) -> None:
         self.command = "github-release"
+        self.commands.add("Verify release", lambda: self.select("release-verify"))
         self.commands.add("GitHub release", lambda: self.select("github-release"))
         self.commands.add("GitHub PR", lambda: self.select("github-pr"))
         self.commands.add("GitLab release", lambda: self.select("gitlab-release"))
@@ -74,10 +76,38 @@ class ReleasesScreen(
                 self.field(form, "Version (blank = suggested):", self.version_var),
             )
         )
+        self.verify_version = tk.StringVar()
+        self.verify_tag = tk.StringVar()
+        self.dist = tk.StringVar()
+        verify = frozenset({"release-verify"})
+        for label, variable in (
+            ("Version (blank = latest):", self.verify_version),
+            ("Tag (optional, checks HEAD):", self.verify_tag),
+            ("Python dist directory:", self.dist),
+        ):
+            self.field_rows.append((verify, self.field(form, label, variable)))
+        patterns = ttk.Frame(form)
+        self.field_rows.append((verify, patterns))
+        ttk.Label(patterns, text="Extra globs (one per line):", width=30).pack(
+            side=tk.LEFT, anchor="n"
+        )
+        self.artifacts = tk.Text(patterns, height=3, width=44, wrap=tk.NONE)
+        self.artifacts.pack(side=tk.LEFT, padx=4)
+        self.configured = tk.StringVar()
+        ttk.Label(patterns, textvariable=self.configured, wraplength=240).pack(
+            side=tk.LEFT, padx=6
+        )
+
         self.draft_row = ttk.Frame(form)
         self.draft_row.pack(fill=tk.X, padx=4, pady=2, anchor="w")
         ttk.Checkbutton(
             self.draft_row, text="Draft (uncheck to publish)", variable=self.draft_var
+        ).pack(anchor="w")
+        self.pending_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            self.draft_row,
+            text="Only use a merged, untagged release (ignore version field)",
+            variable=self.pending_var,
         ).pack(anchor="w")
         self.field_rows.append((frozenset({"github-release"}), self.draft_row))
         self.field_rows.append(
@@ -175,6 +205,19 @@ class ReleasesScreen(
         self.sample.delete("1.0", tk.END)
         self.sample.insert("1.0", SAMPLES.get(command, ""))
         self._apply_field_visibility(command)
+        self.on_show()
+
+    def on_show(self) -> None:
+        if self.command == "release-verify":
+            try:
+                scope = release_scope(
+                    self.app_state.config_path, self.app_state.component
+                )
+                self.configured.set(
+                    "Configured globs\n" + ("\n".join(scope.artifacts) or "None")
+                )
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                self.configured.set(str(getattr(exc, "message", exc)))
 
     def _apply_field_visibility(self, command: str) -> None:
         """Hide input rows that don't apply to the selected command."""
@@ -208,8 +251,21 @@ class ReleasesScreen(
         argv += ["--error-format", self.app_state.error_format]
         argv += ["--input-file", self.app_state.input_file, command]
 
-        if command == "github-release":
-            if self.version_var.get().strip():
+        if command == "release-verify":
+            for flag, var in (
+                ("--version", self.verify_version),
+                ("--tag", self.verify_tag),
+                ("--dist", self.dist),
+            ):
+                if var.get().strip():
+                    argv += [flag, var.get().strip()]
+            for pattern in self.artifacts.get("1.0", "end-1c").splitlines():
+                if pattern.strip():
+                    argv += ["--artifacts", pattern.strip()]
+        elif command == "github-release":
+            if self.pending_var.get():
+                argv.append("--pending-only")
+            elif self.version_var.get().strip():
                 argv += ["--version", self.version_var.get().strip()]
             if self.repo_var.get().strip():
                 argv += ["--repository", self.repo_var.get().strip()]
@@ -232,7 +288,7 @@ class ReleasesScreen(
             if self.gitlab_token_var.get().strip():
                 argv += ["--gitlab-token", self.gitlab_token_var.get().strip()]
 
-        if self.app_state.dry_run:
+        if command != "release-verify" and self.app_state.dry_run:
             argv.append("--dry-run")
 
         self.output.insert(

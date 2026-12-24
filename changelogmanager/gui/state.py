@@ -16,6 +16,7 @@ from changelogmanager.changelog import Changelog
 from changelogmanager.changelog_reader import ChangelogReader
 from changelogmanager.config import (
     auto_detect_config,
+    get_initial_version,
     get_preamble_keywords,
     get_validation_options,
     get_versioning_scheme,
@@ -114,6 +115,7 @@ class AppState:  # pylint: disable=too-many-instance-attributes
                 file_path=path,
                 changelog=data,
                 versioning_scheme=scheme,
+                initial_version=get_initial_version(self.config_path),
                 source_text=getattr(reader, "source_text", None),
             )
             logger.info("Loaded changelog %s into shared state", path)

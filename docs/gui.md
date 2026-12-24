@@ -34,7 +34,7 @@ The current app has a menubar, a shared workspace panel, and eight screens:
 | **Fragments** | `changelog.d` list/add/validate/collect workflow |
 | **Initialize / Backfill** | `create`, config bootstrap, `backfill`, and `from-commits` |
 | **Commit Lint** | `lint-commits` audit plus `rewrite-messages` planning for unpushed commits |
-| **Releases** | `github-release`, `github-pr`, and `gitlab-release`, plus sample CI snippets |
+| **Releases** | Verify local builds, draft or publish GitHub and GitLab releases, open GitHub PRs and copy CI snippets |
 | **Components / Batch** | configured component list, **Inspect active**, **Check configuration**, `validate --all`, `validate --all --changed-only`, and `from-commits --all` |
 | **Tools / Export** | `version`, `to-json`, `to-html`, `skill export`, and `credentials check` |
 
@@ -43,7 +43,7 @@ The current app has a menubar, a shared workspace panel, and eight screens:
 The GUI supports:
 
 - direct editing of `[Unreleased]`
-- `create`, `validate`, and `release`
+- `create`, `validate`, `release --bump-versions` and `release-verify`
 - `TASKS.md` and changelog fragment workflows
 - `backfill` and `from-commits`
 - `lint-commits` and `rewrite-messages` planning
@@ -54,7 +54,6 @@ The GUI supports:
 Use the CLI directly for:
 
 - `validate --fix`
-- `release --bump-versions`
 - `credentials set`
 - `credentials clear`
 - `rewrite-messages --apply` once it exists
@@ -67,6 +66,14 @@ so you can wire real publish steps into automation instead of running them live
 from your laptop.
 
 Inside CI, the Releases screen switches to live-call mode messaging.
+
+## Release a component
+
+1. Select the component in **Workspace**. In **Config → Settings**, enter its version files and artifact globs, one per line. Paths are relative to the configuration file. The versioning scheme applies to the whole project.
+2. List manifests such as `package.json` and `src-tauri/Cargo.toml` together to give them a shared version. Companion lockfiles update automatically. See [mixed projects](non-python.md) for custom patterns and independent releases.
+3. With **Dry run** checked, open **Edit → Release…**. Accept the suggested version or enter a version or tag. Select **Update version files and companion lockfiles** and click **Preview** to see candidate files. A preview includes unsaved entries and writes nothing.
+4. To apply the release locally, clear **Dry run** and repeat the release with the desired settings. Leave the update box unchecked for a changelog-only release.
+5. After building, choose **Releases → Verify release** and run the command. It checks the files on disk even with **Dry run** on. Enter extra globs such as `dist/*.zip` without quotes, one per line, relative to the working directory. Every configured and extra glob must match. Use the Python distribution directory for wheels and source distributions.
 
 ## Release screen notes
 
@@ -82,7 +89,8 @@ drafts the release.
 
 `github-release` drafts a version that is bumped but not yet tagged first. Otherwise it
 drafts a preview from `[Unreleased]`; do not publish that one, because its tag would contain
-the previous version. `release-bump`, `release-verify` and `release-rollback` are CLI-only.
+the previous version. Select **Only use a merged, untagged release** to skip the
+preview fallback. Use the CLI for `release-bump` and `release-rollback`.
 
 ## When tkinter is missing
 

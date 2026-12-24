@@ -157,35 +157,45 @@ def test_semver_prerelease_precedence_and_metadata():
     assert parse_version("1.0.0+build1") == parse_version("1.0.0+build2")
 
 
-@pytest.mark.parametrize("saved", [True, False])
-def test_gui_local_release_passes_selected_component(tmp_path, monkeypatch, saved):
+@pytest.mark.parametrize("cancelled", [True, False])
+def test_gui_local_release_passes_selected_component(tmp_path, monkeypatch, cancelled):
     from changelogmanager.gui.screens.edit import EditScreen
 
     config = project(tmp_path)
     changelog = load_changelog(str(config), "plugin", None)
-    runner = Mock(return_value=(0, ""))
-    monkeypatch.setattr("changelogmanager.gui.cli_runner.run_cli", runner)
+    runner = Mock(wraps=release_changelog)
+    monkeypatch.setattr("changelogmanager.gui.screens.edit.release_changelog", runner)
+    monkeypatch.setattr("tkinter.messagebox.showinfo", Mock())
+    monkeypatch.setattr(
+        "tkinter.messagebox.showerror", lambda *args: pytest.fail(str(args))
+    )
     screen = SimpleNamespace(
         require_changelog=lambda: changelog,
-        save_document=Mock(return_value=saved),
-        prompt_release_options=Mock(return_value=(True, False)),
+        save_document=Mock(),
+        prologue=Mock(),
+        current_prologue=lambda: "# Changelog",
+        prompt_release_options=Mock(
+            return_value=None if cancelled else ("", True, False)
+        ),
         app_state=SimpleNamespace(
             config_path=str(config),
             component="plugin",
-            error_format="llvm",
             input_file=str(tmp_path / "CHANGELOG.md"),
             dry_run=True,
         ),
         status=Mock(),
         controller=SimpleNamespace(reload=Mock()),
     )
+    screen.prologue.get.return_value = "# Changelog"
     EditScreen.release(screen)
-    screen.save_document.assert_called_once_with()
-    if not saved:
-        screen.prompt_release_options.assert_not_called()
+    screen.save_document.assert_not_called()
+    screen.controller.reload.assert_not_called()
+    if cancelled:
         runner.assert_not_called()
-        screen.controller.reload.assert_not_called()
         return
-    argv = runner.call_args.args[0]
-    assert argv[argv.index("--component") + 1] == "plugin"
-    assert argv[argv.index("--input-file") + 1] == str(tmp_path / "CHANGELOG.md")
+    runner.assert_called_once()
+    assert runner.call_args.kwargs["scope"].component == "plugin"
+    assert runner.call_args.kwargs["dry_run"]
+    assert runner.call_args.kwargs["bump_versions"]
+    assert Path(runner.call_args.args[0].get_file_path()) == tmp_path / "CHANGELOG.md"
+    assert changelog.has_unreleased()

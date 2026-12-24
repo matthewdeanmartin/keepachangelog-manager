@@ -239,6 +239,7 @@ def test_gui_remote_release_passes_component_and_explicit_version(
         repo_var=value("owner/repo"),
         token_var=value("fake"),
         draft_var=value(True),
+        pending_var=value(False),
         output=Mock(),
         status=Mock(),
         redact=ReleasesScreen.redact,
@@ -247,6 +248,11 @@ def test_gui_remote_release_passes_component_and_explicit_version(
     argv = runner.call_args.args[0]
     assert argv[argv.index("--component") + 1] == "plugin"
     assert argv[argv.index("--version") + 1] == "1.1.0rc1"
+    screen.pending_var = value(True)
+    ReleasesScreen.run_selected(screen)
+    pending = runner.call_args.args[0]
+    assert "--pending-only" in pending
+    assert "--version" not in pending
 
 
 def test_repeated_draft_refresh_retains_tag(tmp_path, monkeypatch):

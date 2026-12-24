@@ -45,8 +45,9 @@ Supports pre-commit, CLI, and GitHub Actions workflows.
 changelogmanager gui
 ```
 
-The GUI now includes four screens: a live `[Unreleased]` editor, an initialize/backfill screen, a release publishing
-screen for GitHub/GitLab, and a components screen for batch validation and `from-commits --all`.
+Use the [desktop GUI](docs/gui.md) to edit `[Unreleased]`, manage tasks, backfill history,
+and validate components. You can also configure version files, preview a release,
+verify build artifacts and manage GitHub or GitLab releases.
 
 ![gui](https://raw.githubusercontent.com/matthewdeanmartin/keepachangelog-manager/main/resources/gui_edit_page.png)
 
