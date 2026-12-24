@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [6.13.0] - 2026-12-24
 ### Added
 - Pick a component with `--choose-component`, select tasks to check or reopen, and fill in missing fields for `tasks add` and `fragments add` interactively. Existing positional arguments and new named options support scripts.
 - Preview history imports with `backfill --interactive`. The guided preview leaves the changelog unchanged.
