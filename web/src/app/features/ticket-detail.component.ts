@@ -40,7 +40,11 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
             <button (click)="save()">Save</button>
             @if (!isNew) {
               <button class="danger" (click)="remove()">Delete</button>
-              <button class="ghost" (click)="makeChangelog(m)" [disabled]="!ships(m.category)">
+              <button
+                class="ghost"
+                (click)="makeChangelog(m)"
+                [disabled]="!repo.supportsFragments() || !ships(m.category)"
+              >
                 Create changelog fragment
               </button>
             }
@@ -377,7 +381,7 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
   ],
 })
 export class TicketDetailComponent {
-  private repo = inject(RepoService);
+  readonly repo = inject(RepoService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
 
@@ -424,7 +428,10 @@ export class TicketDetailComponent {
         lint: [],
       });
     } else if (id) {
-      const existing = this.repo.getTask(id);
+      const existing = this.repo.getTask(
+        id,
+        this.route.snapshot.queryParamMap.get('project') ?? undefined,
+      );
       this.model.set(existing ? structuredClone(existing) : undefined);
     }
   }
@@ -484,6 +491,17 @@ export class TicketDetailComponent {
   save(): void {
     const m = this.model();
     if (!m) return;
+    if (
+      this.isNew &&
+      (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(m.taskId) ||
+        /^(new$|readme)/i.test(m.taskId) ||
+        this.repo.tasks().some((t) => t.taskId.toLowerCase() === m.taskId.toLowerCase()))
+    ) {
+      alert(
+        'Choose a unique ticket ID in Advanced. Use letters, numbers, dots, hyphens or underscores.',
+      );
+      return;
+    }
     if (this.isNew && !m.path) m.path = `tickets/${m.taskId}.md`;
     this.repo.saveTask(m);
     this.router.navigate(['/board']);
@@ -498,8 +516,8 @@ export class TicketDetailComponent {
   }
 
   makeChangelog(m: TaskFragment): void {
-    const path = this.repo.saveChangelogFragment(m.taskId, m.category, m.title);
-    alert(`Created ${path}`);
+    this.repo.saveChangelogFragment(m.taskId, m.category, m.title);
+    // Direct writes are asynchronous. The save bar reports persistence errors.
     this.router.navigate(['/changelog']);
   }
 }

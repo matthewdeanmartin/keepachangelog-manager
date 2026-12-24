@@ -57,9 +57,11 @@ class Target:
         """Read the current version and optionally return updated file contents."""
         if self.pattern:
             left, right = self.pattern.split("{version}")
-            token = r"[0-9A-Za-z][0-9A-Za-z._!+-]*"
+            version_pattern = r"[0-9A-Za-z][0-9A-Za-z._!+-]*"
             matches = list(
-                re.finditer(re.escape(left) + f"({token})" + re.escape(right), text)
+                re.finditer(
+                    re.escape(left) + f"({version_pattern})" + re.escape(right), text
+                )
             )
             if len(matches) != 1:
                 raise ValueError("Expected exactly one version pattern match")

@@ -1,7 +1,6 @@
 // KATL Co server backend: talk to the FastAPI ticket server.
 //   GET    {base}/projects/{project}/export            -> { files: [{path, content}] }
-//   POST   {base}/projects/{project}/import            -> { created, updated, lint }
-//   DELETE {base}/projects/{project}/tickets/{task_id} -> 204
+//   POST   {base}/projects/{project}/save              -> revision-checked batch
 //
 // The server only stores tickets today; changelog.d/* fragments never round-trip
 // through it, so scan() returns exactly what the server sends. All requests are
@@ -39,7 +38,7 @@ export interface RepoLinkInfo {
   push_policy: string;
 }
 
-const TICKET_PATH_RE = /^tickets\/(.+)\.md$/;
+const TICKET_PATH_RE = /^tickets\/([^/\\]+)\.md$/;
 
 /** The task id for a tickets/<id>.md path, or null for anything else. */
 export function ticketIdFromPath(path: string): string | null {
@@ -51,6 +50,7 @@ export class KatlServerBackend implements RepoBackend {
   readonly id = 'katl-server' as const;
   readonly capabilities: BackendCapabilities = { pullRequest: false, directWrite: true };
 
+  private revisions = new Map<string, string>();
   protected readonly baseUrl: string;
   protected readonly fetchImpl: FetchLike;
 
@@ -100,47 +100,33 @@ export class KatlServerBackend implements RepoBackend {
   /** Export the project's tickets. The server holds no changelog.d/* files. */
   async scan(): Promise<RawFile[]> {
     const data = await this.request<{
-      files: { path: string; content: string; repo?: string | null }[];
+      files: { path: string; content: string; repo?: string | null; revision: string }[];
     }>('GET', `${this.projectPath}/export`);
+    this.revisions = new Map(data.files.map((f) => [f.path, f.revision]));
     return data.files.map((f) => ({ path: f.path, content: f.content, repo: f.repo }));
   }
 
-  /** Import all upserts in one batch, then delete tickets one by one. */
   async save(changes: FileChange[]): Promise<SaveResult> {
-    if (!changes.length) {
-      return { kind: 'written', message: 'Nothing to save.' };
+    if (!changes.length) return { kind: 'written', message: 'Nothing to save.' };
+    const files = changes.map((c) => {
+      if (!ticketIdFromPath(c.path)) throw new Error('KATL server only stores ticket files.');
+      if (c.op === 'upsert' && c.content === undefined) throw new Error('Missing ticket content.');
+      return {
+        path: c.path,
+        content: c.op === 'delete' ? null : c.content,
+        expected_revision: this.revisions.get(c.path) ?? null,
+      };
+    });
+    const result = await this.request<{ revisions: Record<string, string | null> }>(
+      'POST',
+      this.projectPath + '/save',
+      { files },
+    );
+    for (const [path, revision] of Object.entries(result.revisions)) {
+      if (revision === null) this.revisions.delete(path);
+      else this.revisions.set(path, revision);
     }
-    const upserts = changes.filter((c) => c.op === 'upsert');
-    const deletes = changes.filter((c) => c.op === 'delete');
-
-    let imported = 0;
-    if (upserts.length) {
-      const result = await this.request<{ created: number; updated: number }>(
-        'POST',
-        `${this.projectPath}/import`,
-        { files: upserts.map((c) => ({ path: c.path, content: c.content ?? '' })) },
-      );
-      imported = result.created + result.updated;
-    }
-
-    let deleted = 0;
-    const skipped: string[] = [];
-    for (const change of deletes) {
-      const taskId = ticketIdFromPath(change.path);
-      if (taskId === null) {
-        // The server only stores tickets; non-ticket deletes have nowhere to go.
-        skipped.push(change.path);
-        continue;
-      }
-      await this.request('DELETE', `${this.projectPath}/tickets/${encodeURIComponent(taskId)}`);
-      deleted++;
-    }
-
-    let message = `Imported ${imported}, deleted ${deleted}`;
-    if (skipped.length) {
-      message += ` (skipped non-ticket deletes: ${skipped.join(', ')})`;
-    }
-    return { kind: 'written', message };
+    return { kind: 'written', message: 'Saved ' + files.length + ' ticket changes.' };
   }
 }
 

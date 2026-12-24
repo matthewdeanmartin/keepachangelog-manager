@@ -33,6 +33,20 @@ const tick = async () => {
 const saved: SaveResult = { kind: 'written', message: 'Saved' };
 
 describe('workspace persistence', () => {
+  it('resolves duplicate ids only within their project', async () => {
+    const service = new RepoService();
+    const { repo } = backend();
+    repo.scan = async () =>
+      ['a', 'b'].map((project) => ({
+        project,
+        path: 'tickets/0001-x.md',
+        content: '# 0001-x - ' + project,
+      }));
+    await service.useBackend(repo);
+    expect(service.getTask('0001-x')).toBeUndefined();
+    expect(service.getTask('0001-x', 'b')?.project).toBe('b');
+  });
+
   it('keeps newer edits to the same file pending during a commit', async () => {
     const service = new RepoService();
     const { repo, writes } = backend();

@@ -84,41 +84,30 @@ describe('KatlServerBackend.scan', () => {
 });
 
 describe('KatlServerBackend.save', () => {
-  it('imports upserts in one batch and deletes tickets individually', async () => {
+  it('sends snapshot revisions for updates and deletes and advances them after save', async () => {
+    const path = 'tickets/0001-a.md';
     const { fetchImpl, calls } = fakeFetch({
-      'POST /projects/proj/import': () => ({ payload: { created: 1, updated: 2, lint: [] } }),
-      'DELETE /projects/proj/tickets/': () => ({ status: 204 }),
+      'GET /projects/proj/export': () => ({
+        payload: { files: [{ path, content: 'a', revision: 'v1' }] },
+      }),
+      'POST /projects/proj/save': () => ({ payload: { revisions: { [path]: 'v2' } } }),
     });
-    const changes: FileChange[] = [
-      { path: 'tickets/0001-a.md', op: 'upsert', content: 'a' },
-      { path: 'tickets/0002-b.md', op: 'upsert', content: 'b' },
-      { path: 'tickets/0003-c.md', op: 'delete' },
-    ];
-    const result = await makeBackend(fetchImpl).save(changes);
-
-    expect(result.kind).toBe('written');
-    expect(result.message).toBe('Imported 3, deleted 1');
-
-    const importCall = calls.find((c) => c.method === 'POST')!;
-    expect(importCall.body).toEqual({
-      files: [
-        { path: 'tickets/0001-a.md', content: 'a' },
-        { path: 'tickets/0002-b.md', content: 'b' },
-      ],
-    });
-    const deleteCall = calls.find((c) => c.method === 'DELETE')!;
-    expect(deleteCall.url).toBe('https://katl.example.com/projects/proj/tickets/0003-c');
-    expect(deleteCall.headers['X-Katl-Token']).toBe('sekret');
+    const backend = makeBackend(fetchImpl);
+    await backend.scan();
+    await backend.save([{ path, op: 'upsert', content: 'b' }]);
+    await backend.save([{ path, op: 'delete' }]);
+    expect(calls[1].body).toEqual({ files: [{ path, content: 'b', expected_revision: 'v1' }] });
+    expect(calls[2].body).toEqual({ files: [{ path, content: null, expected_revision: 'v2' }] });
   });
 
-  it('skips non-ticket deletes with a note and no DELETE request', async () => {
+  it('rejects mixed batches before sending anything', async () => {
     const { fetchImpl, calls } = fakeFetch({});
-    const result = await makeBackend(fetchImpl).save([
-      { path: 'changelog.d/x.added.md', op: 'delete' },
-    ]);
-    expect(result.message).toContain('deleted 0');
-    expect(result.message).toContain('changelog.d/x.added.md');
-    expect(calls.length).toBe(0);
+    const changes: FileChange[] = [
+      { path: 'tickets/x.md', op: 'upsert', content: 'x' },
+      { path: 'changelog.d/x.fixed.md', op: 'upsert', content: 'y' },
+    ];
+    await expect(makeBackend(fetchImpl).save(changes)).rejects.toThrow(/only stores ticket/);
+    expect(calls).toHaveLength(0);
   });
 
   it('no-ops on an empty change set', async () => {

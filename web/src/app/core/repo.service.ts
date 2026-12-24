@@ -33,6 +33,7 @@ export class RepoService {
   readonly saveError = signal<string | null>(null);
   readonly backendId = signal<string>(this.backend.id);
   /** Human identity of the active workspace, for the topbar chip etc. */
+  readonly supportsFragments = computed(() => this.backendId() !== 'katl-server');
   readonly identity = signal<WorkspaceIdentity>(this.backend.describe());
   /** True for view-only workspaces (the merged all-projects board): every
    * mutation below is a no-op and the UI hides its editing affordances. */
@@ -129,8 +130,9 @@ export class RepoService {
     return pending;
   }
 
-  getTask(taskId: string): TaskFragment | undefined {
-    return this.tasks().find((t) => t.taskId === taskId);
+  getTask(taskId: string, project?: string): TaskFragment | undefined {
+    const matches = this.tasks().filter((t) => t.taskId === taskId && t.project === project);
+    return matches.length === 1 ? matches[0] : undefined;
   }
 
   /** Persist a task fragment, creating or replacing its tickets/*.md file. */
@@ -164,6 +166,8 @@ export class RepoService {
   }
 
   saveChangelogFragment(slug: string, changeType: string, text: string): string {
+    if (!this.supportsFragments())
+      throw new Error('Connect a folder or GitHub to write fragments.');
     const name = changelogFragmentFileName(slug, changeType);
     const path = `changelog.d/${name}`;
     const content = renderChangelogFragment({

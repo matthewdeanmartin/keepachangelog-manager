@@ -1,7 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { shipsToChangelog } from '../core/models';
 import { RouterLink } from '@angular/router';
 import { RepoService } from '../core/repo.service';
-import { buildUnreleasedGroups, renderUnreleasedMarkdown } from '../core/changelog-preview';
+import {
+  completedWork,
+  buildUnreleasedGroups,
+  renderUnreleasedMarkdown,
+} from '../core/changelog-preview';
 import { buildReadinessReport } from '../core/release-readiness';
 
 @Component({
@@ -9,108 +14,125 @@ import { buildReadinessReport } from '../core/release-readiness';
   imports: [RouterLink],
   template: `
     <h1>Release preview</h1>
-    <p class="hint">
-      What <code>fragments collect</code> would write to <code>[Unreleased]</code>: changelog
-      fragments plus <code>done</code> shipping tickets. Non-shipping categories (internal, chore,
-      docs, test, spike) and unknown categories are <strong>never</strong> shipped to the changelog.
-    </p>
+    <details>
+      <summary>Internal change review ({{ completed().length }} completed tickets)</summary>
+      <p>
+        All completed work in this view, including internal tasks. Check the release scope
+        separately.
+      </p>
+      <ul>
+        @for (t of completed(); track (t.project ?? '') + '/' + t.taskId) {
+          <li>
+            {{ t.project ? t.project + '/' : '' }}{{ t.taskId }} · {{ t.title }} ({{ t.category }})
+          </li>
+        }
+      </ul>
+    </details>
+    @if (!repo.supportsFragments()) {
+      <p>Connect a local folder or GitHub to preview public changelog fragments.</p>
+    } @else {
+      <p class="hint">
+        Pending public fragments only. Collection checks for duplicates against the existing
+        changelog.
+      </p>
+      <div class="grid">
+        <section>
+          <h2>Generated <code>CHANGELOG.md</code> · [Unreleased]</h2>
+          <pre>{{ markdown() }}</pre>
 
-    <div class="grid">
-      <section>
-        <h2>Generated <code>CHANGELOG.md</code> · [Unreleased]</h2>
-        <pre>{{ markdown() }}</pre>
-
-        <div class="release">
-          <h3>Cut a release</h3>
-          @if (repo.canOpenPr()) {
-            <p class="hint">
-              Opens a single pull request with the pending fragment changes. CI runs
-              <code>fragments collect</code> on merge to assemble <code>CHANGELOG.md</code> — this
-              app never assembles it directly.
-            </p>
-            <button (click)="openReleasePr()" [disabled]="busy() || !repo.dirtyPaths().length">
-              {{ busy() ? 'Opening PR…' : 'Open release PR' }}
-            </button>
-            @if (!repo.dirtyPaths().length && !result()) {
-              <span class="muted">No pending changes to include.</span>
-            }
-            @if (result(); as r) {
-              @if (r.url) {
-                <a class="link" [href]="r.url" target="_blank" rel="noopener">{{ r.message }} ↗</a>
-              } @else {
-                <span [class.err]="r.error" class="muted">{{ r.message }}</span>
+          <div class="release">
+            <h3>Cut a release</h3>
+            @if (repo.canOpenPr()) {
+              <p class="hint">
+                Opens a pull request for pending changes. Run
+                <code>kaclm fragments collect</code> in the merged checkout before release.
+              </p>
+              <button (click)="openReleasePr()" [disabled]="busy() || !repo.dirtyPaths().length">
+                {{ busy() ? 'Opening PR…' : 'Open release PR' }}
+              </button>
+              @if (!repo.dirtyPaths().length && !result()) {
+                <span class="muted">No pending changes to include.</span>
               }
+              @if (result(); as r) {
+                @if (r.url) {
+                  <a class="link" [href]="r.url" target="_blank" rel="noopener"
+                    >{{ r.message }} ↗</a
+                  >
+                } @else {
+                  <span [class.err]="r.error" class="muted">{{ r.message }}</span>
+                }
+              }
+            } @else {
+              <p class="muted">
+                The active backend (<strong>{{ repo.backendId() }}</strong
+                >) writes files directly — there is no PR step. Switch to the GitHub backend in
+                <a routerLink="/workspace">Workspace</a> to open release PRs.
+              </p>
             }
+          </div>
+        </section>
+
+        <section>
+          <h2>Readiness report</h2>
+          @if (report().ready) {
+            <div class="ok">Ready: every done shipping ticket has a fragment, no orphans. ✓</div>
           } @else {
-            <p class="muted">
-              The active backend (<strong>{{ repo.backendId() }}</strong
-              >) writes files directly — there is no PR step. Switch to the GitHub backend in
-              <a routerLink="/workspace">Workspace</a> to open release PRs.
-            </p>
+            <div class="warn">Not release-ready — see the gaps below.</div>
           }
-        </div>
-      </section>
 
-      <section>
-        <h2>Readiness report</h2>
-        @if (report().ready) {
-          <div class="ok">Ready: every done shipping ticket has a fragment, no orphans. ✓</div>
-        } @else {
-          <div class="warn">Not release-ready — see the gaps below.</div>
-        }
+          @if (report().doneMissingFragment.length) {
+            <h3>Done tickets without a changelog fragment</h3>
+            <ul>
+              @for (t of report().doneMissingFragment; track t.taskId) {
+                <li>
+                  <code>{{ t.taskId }}</code> — {{ t.title }}
+                </li>
+              }
+            </ul>
+          }
 
-        @if (report().doneMissingFragment.length) {
-          <h3>Done tickets without a changelog fragment</h3>
-          <ul>
-            @for (t of report().doneMissingFragment; track t.taskId) {
-              <li>
-                <code>{{ t.taskId }}</code> — {{ t.title }}
-              </li>
-            }
+          @if (report().orphanFragments.length) {
+            <h3>Changelog fragments with no matching ticket</h3>
+            <ul>
+              @for (f of report().orphanFragments; track f.path) {
+                <li>
+                  <code>{{ f.slug }}.{{ f.changeType }}</code> — {{ f.text }}
+                </li>
+              }
+            </ul>
+          }
+
+          @if (report().stuckTickets.length) {
+            <h3>In progress / blocked</h3>
+            <ul class="muted-list">
+              @for (t of report().stuckTickets; track t.taskId) {
+                <li>
+                  <code>{{ t.taskId }}</code> — {{ t.title }} ({{ t.status }})
+                </li>
+              }
+            </ul>
+          }
+
+          <h3>Counts</h3>
+          <ul class="counts">
+            <li>Tickets: {{ repo.tasks().length }}</li>
+            <li>Done shipping tickets: {{ doneShipping() }}</li>
+            <li>Changelog fragments: {{ repo.changelogFragments().length }}</li>
           </ul>
-        }
 
-        @if (report().orphanFragments.length) {
-          <h3>Changelog fragments with no matching ticket</h3>
-          <ul>
-            @for (f of report().orphanFragments; track f.path) {
-              <li>
-                <code>{{ f.slug }}.{{ f.changeType }}</code> — {{ f.text }}
-              </li>
-            }
-          </ul>
-        }
-
-        @if (report().stuckTickets.length) {
-          <h3>In progress / blocked</h3>
-          <ul class="muted-list">
-            @for (t of report().stuckTickets; track t.taskId) {
-              <li>
-                <code>{{ t.taskId }}</code> — {{ t.title }} ({{ t.status }})
-              </li>
-            }
-          </ul>
-        }
-
-        <h3>Counts</h3>
-        <ul class="counts">
-          <li>Tickets: {{ repo.tasks().length }}</li>
-          <li>Done shipping tickets: {{ doneShipping() }}</li>
-          <li>Changelog fragments: {{ repo.changelogFragments().length }}</li>
-        </ul>
-
-        @if (repo.dirtyPaths().length) {
-          <h3>Pending changes (PR payload)</h3>
-          <ul class="dirty">
-            @for (p of repo.dirtyPaths(); track p) {
-              <li>
-                <code>{{ p }}</code>
-              </li>
-            }
-          </ul>
-        }
-      </section>
-    </div>
+          @if (repo.dirtyPaths().length) {
+            <h3>Pending changes (PR payload)</h3>
+            <ul class="dirty">
+              @for (p of repo.dirtyPaths(); track p) {
+                <li>
+                  <code>{{ p }}</code>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      </div>
+    }
   `,
   styles: [
     `
@@ -211,12 +233,13 @@ export class PreviewComponent {
   busy = signal(false);
   result = signal<{ message: string; url?: string; error?: boolean } | null>(null);
 
-  private groups = computed(() =>
-    buildUnreleasedGroups(this.repo.changelogFragments(), this.repo.tasks()),
-  );
+  private groups = computed(() => buildUnreleasedGroups(this.repo.changelogFragments()));
   markdown = computed(() => renderUnreleasedMarkdown(this.groups()));
   report = computed(() => buildReadinessReport(this.repo.tasks(), this.repo.changelogFragments()));
-  doneShipping = computed(() => this.repo.tasks().filter((t) => t.status === 'done').length);
+  completed = computed(() => completedWork(this.repo.tasks()));
+  doneShipping = computed(
+    () => this.completed().filter((t) => shipsToChangelog(t.category)).length,
+  );
 
   async openReleasePr(): Promise<void> {
     this.busy.set(true);

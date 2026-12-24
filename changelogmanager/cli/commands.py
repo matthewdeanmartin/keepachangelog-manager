@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -96,6 +97,35 @@ def command_config(args: argparse.Namespace, ctx: CliContext) -> None:
     ctx.json_payload["config_source"] = source
     if active_path:
         ctx.json_payload["config_path"] = active_path
+
+
+def command_workspace(args: argparse.Namespace, ctx: CliContext) -> None:
+    """Scan local checkouts or query their disposable ticket snapshot."""
+    from changelogmanager import workspace
+
+    database = workspace.cache_path(args.cache_dir)
+    ctx.json_payload.update(source="working-copy", index=str(database))
+    try:
+        if args.workspace_command == "scan":
+            count, warnings = workspace.rebuild(
+                database, [Path(root) for root in args.roots]
+            )
+            ctx.json_payload.update(count=count, warnings=warnings)
+            emit(ctx, text=f"Indexed {count} working-copy tickets in {database}")
+            for warning in warnings:
+                emit(ctx, text=f"Warning: {warning}")
+            return
+        tickets = workspace.search(database, args.query, args.status)
+        emit(
+            ctx,
+            text=f"{len(tickets)} working-copy tickets at last scan",
+            json_key="tickets",
+            json_value=tickets,
+        )
+        for item in tickets:
+            emit(ctx, text=f"[{item['status']}] {item['title']}  {item['path']}")
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        raise logging.Error(message=str(exc)) from exc
 
 
 def command_components(args: argparse.Namespace, ctx: CliContext) -> None:

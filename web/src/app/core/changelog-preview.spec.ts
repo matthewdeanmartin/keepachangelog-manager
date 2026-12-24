@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildUnreleasedGroups, renderUnreleasedMarkdown } from './changelog-preview';
+import {
+  completedWork,
+  buildUnreleasedGroups,
+  renderUnreleasedMarkdown,
+} from './changelog-preview';
 import { ChangelogFragment, TaskFragment } from './models';
 
 function task(partial: Partial<TaskFragment>): TaskFragment {
@@ -30,33 +34,27 @@ function frag(partial: Partial<ChangelogFragment>): ChangelogFragment {
 }
 
 describe('buildUnreleasedGroups', () => {
-  it('groups shipping fragments and done shipping tasks by KAC category', () => {
-    const groups = buildUnreleasedGroups(
-      [frag({ slug: 'a', changeType: 'added', text: 'Added thing' })],
-      [task({ taskId: 'b', category: 'fixed', title: 'Fixed thing', status: 'done' })],
-    );
-    expect(groups.map((g) => g.changeType)).toEqual(['added', 'fixed']);
-  });
-
-  it('excludes non-shipping categories', () => {
-    const groups = buildUnreleasedGroups([], [task({ category: 'internal', status: 'done' })]);
-    expect(groups).toEqual([]);
-  });
-
-  it('excludes non-done tasks', () => {
-    const groups = buildUnreleasedGroups([], [task({ category: 'added', status: 'in-progress' })]);
-    expect(groups).toEqual([]);
+  it('separates the internal register from public notes', () => {
+    const internal = task({ category: 'internal', title: 'Private maintenance' });
+    const shipping = task({ title: 'Implementation details' });
+    expect(completedWork([internal, shipping, task({ status: 'blocked' })])).toEqual([
+      internal,
+      shipping,
+    ]);
+    const groups = buildUnreleasedGroups([frag({ slug: 't', text: 'Public description' })]);
+    expect(groups[0].entries).toEqual([{ text: 'Public description' }]);
+    expect(buildUnreleasedGroups([])).toEqual([]);
   });
 
   it('treats unknown categories as non-shipping', () => {
-    const groups = buildUnreleasedGroups([frag({ changeType: 'wibble' })], []);
+    const groups = buildUnreleasedGroups([frag({ changeType: 'wibble' })]);
     expect(groups).toEqual([]);
   });
 });
 
 describe('renderUnreleasedMarkdown', () => {
   it('renders KAC headings', () => {
-    const md = renderUnreleasedMarkdown(buildUnreleasedGroups([frag({ text: 'Added thing' })], []));
+    const md = renderUnreleasedMarkdown(buildUnreleasedGroups([frag({ text: 'Added thing' })]));
     expect(md).toContain('## [Unreleased]');
     expect(md).toContain('### Added');
     expect(md).toContain('- Added thing');

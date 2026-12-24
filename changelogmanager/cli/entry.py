@@ -146,7 +146,7 @@ def main(  # pylint: disable=too-many-return-statements
             logger.info("Finished CLI command %s successfully", args.command)
             return 0
 
-        if args.command in {"config", "skill", "components"}:
+        if args.command in {"config", "skill", "components", "workspace"}:
             # `config` / `config init` may legitimately point --config at a path
             # that does not exist yet (the init handler creates it). Only resolve
             # the versioning scheme from a config file that is actually present;

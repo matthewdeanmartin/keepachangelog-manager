@@ -1,13 +1,8 @@
-// Generate a Keep a Changelog "[Unreleased]" preview from changelog fragments
-// and/or done shipping task fragments — mirrors `fragments collect` /
-// `tasks assemble --changelog` grouping.
-
+// Only changelog fragments can become public bullets through fragments collect.
 import { ChangelogFragment, SHIPPING_CATEGORIES, TaskFragment, shipsToChangelog } from './models';
 
 interface PreviewEntry {
   text: string;
-  /** Where this bullet came from, for the "tasks without changelog text" report. */
-  source: 'changelog-fragment' | 'task';
 }
 
 export interface PreviewGroup {
@@ -16,11 +11,13 @@ export interface PreviewGroup {
   entries: PreviewEntry[];
 }
 
+/** Include all completed work in the internal change-control register. */
+export function completedWork(tasks: TaskFragment[]): TaskFragment[] {
+  return tasks.filter((t) => t.status === 'done');
+}
+
 /** Group shipping entries by Keep a Changelog category, in canonical KAC order. */
-export function buildUnreleasedGroups(
-  changelogFragments: ChangelogFragment[],
-  doneTasks: TaskFragment[],
-): PreviewGroup[] {
+export function buildUnreleasedGroups(changelogFragments: ChangelogFragment[]): PreviewGroup[] {
   const byType = new Map<string, PreviewEntry[]>();
 
   const push = (type: string, entry: PreviewEntry) => {
@@ -31,11 +28,7 @@ export function buildUnreleasedGroups(
   };
 
   for (const f of [...changelogFragments].sort((a, b) => a.slug.localeCompare(b.slug))) {
-    push(f.changeType, { text: f.text, source: 'changelog-fragment' });
-  }
-  for (const t of doneTasks) {
-    if (t.status !== 'done') continue;
-    push(t.category, { text: t.title, source: 'task' });
+    push(f.changeType, { text: f.text });
   }
 
   const groups: PreviewGroup[] = [];

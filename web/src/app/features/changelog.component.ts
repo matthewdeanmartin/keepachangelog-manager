@@ -9,55 +9,62 @@ import { emojiGlyph } from '../core/emoji';
   imports: [FormsModule],
   template: `
     <h1>Changelog fragments</h1>
-    <p class="hint">
-      One file per future changelog bullet in <code>changelog.d/&lt;slug&gt;.&lt;type&gt;.md</code>.
-      Developers create these from their tickets; <code>fragments collect</code> assembles them into
-      <code>CHANGELOG.md</code> on release.
-    </p>
+    @if (!repo.supportsFragments()) {
+      <p>
+        This server stores tickets only. Connect a local folder or GitHub to manage release notes.
+      </p>
+    } @else {
+      <p class="hint">
+        One file per future changelog bullet in
+        <code>changelog.d/&lt;slug&gt;.&lt;type&gt;.md</code>. Developers create these from their
+        tickets; <code>fragments collect</code> assembles them into <code>CHANGELOG.md</code> on
+        release.
+      </p>
 
-    <section class="add">
-      <h2>New fragment</h2>
-      <div class="row">
-        <input [(ngModel)]="slug" placeholder="slug (e.g. oauth-mock-server)" />
-        <select [(ngModel)]="type">
-          @for (c of categories; track c.key) {
-            <option [value]="c.key">{{ glyph(c.key) }} {{ c.key }}</option>
-          }
-        </select>
-      </div>
-      <textarea
-        [(ngModel)]="text"
-        rows="3"
-        placeholder="The changelog bullet text (no leading '- ')"
-      ></textarea>
-      <button (click)="add()" [disabled]="!slug.trim() || !text.trim()">Add fragment</button>
-    </section>
+      <section class="add">
+        <h2>New fragment</h2>
+        <div class="row">
+          <input [(ngModel)]="slug" placeholder="slug (e.g. oauth-mock-server)" />
+          <select [(ngModel)]="type">
+            @for (c of categories; track c.key) {
+              <option [value]="c.key">{{ glyph(c.key) }} {{ c.key }}</option>
+            }
+          </select>
+        </div>
+        <textarea
+          [(ngModel)]="text"
+          rows="3"
+          placeholder="The changelog bullet text (no leading '- ')"
+        ></textarea>
+        <button (click)="add()" [disabled]="!slug.trim() || !text.trim()">Add fragment</button>
+      </section>
 
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Slug</th>
-          <th>Text</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (f of repo.changelogFragments(); track f.path) {
-          <tr [class.warn]="f.lint.length">
-            <td>{{ glyph(f.changeType) }} {{ f.changeType }}</td>
-            <td class="mono">{{ f.slug }}</td>
-            <td>{{ f.text }}</td>
-            <td><button class="danger" (click)="remove(f.path)">✕</button></td>
-          </tr>
-        }
-        @if (!repo.changelogFragments().length) {
+      <table>
+        <thead>
           <tr>
-            <td colspan="4" class="empty">No changelog fragments yet.</td>
+            <th>Type</th>
+            <th>Slug</th>
+            <th>Text</th>
+            <th></th>
           </tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @for (f of repo.changelogFragments(); track f.path) {
+            <tr [class.warn]="f.lint.length">
+              <td>{{ glyph(f.changeType) }} {{ f.changeType }}</td>
+              <td class="mono">{{ f.slug }}</td>
+              <td>{{ f.text }}</td>
+              <td><button class="danger" (click)="remove(f.path)">✕</button></td>
+            </tr>
+          }
+          @if (!repo.changelogFragments().length) {
+            <tr>
+              <td colspan="4" class="empty">No changelog fragments yet.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
   `,
   styles: [
     `

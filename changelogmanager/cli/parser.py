@@ -149,6 +149,22 @@ examples:
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    workspace = subparsers.add_parser(
+        "workspace", help="Index and search local KATL working copies"
+    )
+    workspace.add_argument("--cache-dir", help="Override the local index directory")
+    workspace.set_defaults(handler=commands.command_workspace)
+    actions = workspace.add_subparsers(dest="workspace_command", required=True)
+    scan = actions.add_parser(
+        "scan", help="Replace the local index from Git checkout roots"
+    )
+    scan.add_argument("roots", nargs="+", metavar="ROOT")
+    search = actions.add_parser(
+        "search", help="Search the last scan without accessing GitHub"
+    )
+    search.add_argument("query", nargs="?", default="")
+    search.add_argument("--status", help="Only return tickets with this status")
+
     create_parser = subparsers.add_parser(
         "create",
         help="Command to create a new (empty) CHANGELOG.md",

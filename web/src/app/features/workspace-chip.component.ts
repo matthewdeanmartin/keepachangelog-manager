@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { RepoService } from '../core/repo.service';
 import {
   ALL_PROJECTS,
@@ -82,6 +82,7 @@ const MODE_GLYPH: Record<string, string> = {
 })
 export class WorkspaceChipComponent {
   private repo = inject(RepoService);
+  private router = inject(Router);
 
   readonly ALL_PROJECTS = ALL_PROJECTS;
   readonly identity = this.repo.identity;
@@ -89,8 +90,8 @@ export class WorkspaceChipComponent {
   readonly projects = signal<{ key: string; name: string }[]>([]);
   /** The select's value: the active project key, or "*" for the merged view. */
   readonly selectedKey = computed(() => {
-    // backendId() re-evaluates this when the backend switches.
-    this.repo.backendId();
+    // Backend type can stay the same when changing projects.
+    this.identity();
     const backend = this.repo.activeBackend;
     return backend instanceof KatlServerBackend ? backend.serverConfig.project : '';
   });
@@ -114,11 +115,15 @@ export class WorkspaceChipComponent {
     const key = (event.target as HTMLSelectElement).value;
     const backend = this.repo.activeBackend;
     if (!(backend instanceof KatlServerBackend) || key === backend.serverConfig.project) return;
+    if (this.repo.dirtyPaths().length) {
+      alert('Save pending changes before switching projects.');
+      (event.target as HTMLSelectElement).value = backend.serverConfig.project;
+      return;
+    }
     if (
-      this.repo.dirtyPaths().length &&
-      !confirm('Unsaved changes will be discarded. Switch project?')
+      this.router.url.startsWith('/ticket/') &&
+      !confirm('Leave the ticket and discard unsaved form edits?')
     ) {
-      // Snap the select back to the current project.
       (event.target as HTMLSelectElement).value = backend.serverConfig.project;
       return;
     }
@@ -126,5 +131,6 @@ export class WorkspaceChipComponent {
       key === ALL_PROJECTS ? new KatlMergedBackend(backend.serverConfig) : backend.withProject(key);
     await this.repo.useBackend(next);
     writeProjectOverride(key);
+    await this.router.navigate(['/board']);
   }
 }

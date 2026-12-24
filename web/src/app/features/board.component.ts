@@ -96,7 +96,7 @@ interface Column {
             <h2>
               {{ glyph(col.status) }} {{ col.status }} <span>{{ col.tasks.length }}</span>
             </h2>
-            @for (t of col.tasks; track t.taskId) {
+            @for (t of col.tasks; track (t.project ?? '') + '/' + t.taskId) {
               <app-ticket-card
                 [task]="t"
                 (openTask)="open($event)"
@@ -129,7 +129,7 @@ interface Column {
               {{ group.milestone }} <span>{{ group.tasks.length }}</span>
             </h2>
             <div class="lane-cards">
-              @for (t of group.tasks; track t.taskId) {
+              @for (t of group.tasks; track (t.project ?? '') + '/' + t.taskId) {
                 <app-ticket-card [task]="t" (openTask)="open($event)" />
               }
             </div>
@@ -337,7 +337,7 @@ export class BoardComponent {
   }
 
   open(t: TaskFragment): void {
-    this.router.navigate(['/ticket', t.taskId]);
+    this.router.navigate(['/ticket', t.taskId], { queryParams: { project: t.project } });
   }
 
   newTask(): void {

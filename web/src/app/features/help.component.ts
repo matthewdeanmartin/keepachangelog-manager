@@ -55,11 +55,13 @@ import { SiteModeService } from '../core/site-mode';
         }
         <li>Use the <a routerLink="/board">Board</a> to create and move tickets.</li>
         <li>
-          Mark a <code>done</code> shipping ticket and click <em>Create changelog fragment</em>, or
-          add one directly under <a routerLink="/changelog">Changelog</a>.
+          In a folder or GitHub workspace, select a <code>done</code> shipping ticket and click
+          <em>Create changelog fragment</em>, or add one directly under
+          <a routerLink="/changelog">Changelog</a>.
         </li>
         <li>
-          Check <a routerLink="/preview">Release preview</a> for the generated
+          Hosted projects support internal review only. For public notes, check
+          <a routerLink="/preview">Release preview</a> for the generated
           <code>[Unreleased]</code> section and readiness report, then open a release PR.
         </li>
       </ol>
