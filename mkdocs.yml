@@ -25,6 +25,7 @@ nav:
   - Changelog fragments: fragments.md
   - Tasks and fragments: tasks.md
   - Component Workflows: components.md
+  - Node.js, Rust and Tauri: non-python.md
   - Scripting and CI integration: scripting.md
   - CLI reference: cli.md
   - Desktop GUI: gui.md

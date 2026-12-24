@@ -377,7 +377,7 @@ examples:
         action="store_true",
         default=False,
         help=(
-            "Bump the version in pyproject.toml (and Python source __version__ vars) to match the released version."
+            "Update configured version files and their lockfiles, or discovered Python versions."
         ),
     )
     release_parser.add_argument(
@@ -974,7 +974,7 @@ examples:
 
     release_verify_parser = subparsers.add_parser(
         "release-verify",
-        help="Check that the tag, changelog, version files, uv.lock and builds agree",
+        help="Check that the tag, changelog, version files, lockfiles and builds agree",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
@@ -994,6 +994,12 @@ examples:
         "--version",
         default=None,
         help="Version to verify (default: from --tag, else the newest section)",
+    )
+    release_verify_parser.add_argument(
+        "--artifacts",
+        action="append",
+        metavar="GLOB",
+        help="Require matching files with the release version in their names (repeatable)",
     )
     release_verify_parser.add_argument(
         "--dist",

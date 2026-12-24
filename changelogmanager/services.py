@@ -125,6 +125,7 @@ def release_changelog(
         plan_version_files(
             project_root=scope.root,
             version_files=scope.version_files,
+            patterns=scope.patterns,
             pyproject_only=pyproject_only,
         )
     if scope and override_version:
@@ -171,9 +172,15 @@ def release_changelog(
             version_paths = plan_version_files(
                 project_root=scope.root if scope else None,
                 version_files=scope.version_files if scope else None,
+                patterns=scope.patterns if scope else (),
                 pyproject_only=pyproject_only,
             )
-            targets.extend([*version_paths, *plan_lock_files(version_paths)])
+            targets.extend(
+                [
+                    *version_paths,
+                    *plan_lock_files(version_paths, scope.root if scope else None),
+                ]
+            )
         with rollback_file_updates(targets):
             logger.info("Writing released changelog to %s", changelog.get_file_path())
             changelog.write_to_file()
@@ -193,6 +200,7 @@ def release_changelog(
                     pyproject_only=pyproject_only,
                     project_root=scope.root if scope else None,
                     version_files=scope.version_files if scope else None,
+                    patterns=scope.patterns if scope else (),
                     versioning_scheme=changelog.versioning_scheme,
                 )
                 result.bumped_files = [str(p) for p in bumped]
@@ -1001,7 +1009,10 @@ def github_release(
                 else GitHub(repository=repository, token=token).tag_exists(prepared_tag)
             )
             if not tagged:
-                problems = verify_release(changelog, release_scope_, prepared).problems
+                # The tagged build produces artifacts after the draft is created.
+                problems = verify_release(
+                    changelog, release_scope_, prepared, check_artifacts=False
+                ).problems
                 if problems:
                     raise logging.Error(
                         message=f"Release {prepared} is not ready to tag: "
@@ -1378,6 +1389,7 @@ def _finish_pending_bump(
             pyproject_only=pyproject_only,
             project_root=scope.root,
             version_files=scope.version_files,
+            patterns=scope.patterns,
             versioning_scheme=changelog.versioning_scheme,
         )
         manifest = record_manifest(

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0; see LICENSE.md.
 
-"""pyproject.toml / __version__ bumping via a vendored jiggle-version subset."""
+"""Plan and apply explicit version targets and Python source updates."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from changelogmanager.vendor.jiggle_version import (
     update_python_file,
 )
 from changelogmanager.vendor.jiggle_version.update import has_editable_python_version
+from changelogmanager.version_targets import ADAPTERS, render_targets, targets_for
 from changelogmanager.versioning import parse_version
 
 logger = get_logger(__name__)
@@ -33,11 +34,16 @@ def jiggle_available() -> bool:
     return HAS_JIGGLE
 
 
-def version_file_issue(path: Path) -> str | None:
+def version_file_issue(
+    path: Path, root: Path | None = None, patterns: tuple[tuple[Path, str], ...] = ()
+) -> str | None:
     """Check explicit version ownership without changing the file."""
     if not path.is_file():
         return f"Version file does not exist: {path}"
     try:
+        if path.name in ADAPTERS or path in dict(patterns):
+            render_targets(targets_for([path], root or path.parent, dict(patterns)))
+            return None
         content = path.read_text(encoding="utf-8")
         if path.name == "pyproject.toml":
             document = tomlkit.parse(content)
@@ -60,6 +66,7 @@ def plan_version_files(
     project_root: Path | None = None,
     pyproject_only: bool = False,
     version_files: tuple[Path, ...] | None = None,
+    patterns: tuple[tuple[Path, str], ...] = (),
 ) -> list[Path]:
     """Returns the files a bump would consider, without writing anything.
 
@@ -72,10 +79,18 @@ def plan_version_files(
         for path in version_files:
             if not path.is_file():
                 raise logging.Error(message=f"Version file does not exist: {path}")
+            if not pyproject_only or path.name == "pyproject.toml":
+                issue = version_file_issue(path, project_root or Path.cwd(), patterns)
+                if issue:
+                    raise logging.Error(message=issue)
         return [
             path
             for path in version_files
-            if not pyproject_only or path.name == "pyproject.toml"
+            if (not pyproject_only or path.name == "pyproject.toml")
+            and (
+                path.name not in ADAPTERS
+                or ADAPTERS[path.name](path, project_root or Path.cwd())
+            )
         ]
     root = project_root or Path.cwd()
     candidates: list[Path] = []
@@ -92,10 +107,19 @@ def plan_version_files(
     return candidates
 
 
-def plan_lock_files(paths: list[Path]) -> list[Path]:
+def plan_lock_files(paths: list[Path], root: Path | None = None) -> list[Path]:
     """Returns lockfiles recording the version of any project in ``paths``."""
     located = [find_lock(path) for path in paths if path.name == "pyproject.toml"]
-    return list(dict.fromkeys(item[0] for item in located if item))
+    locks = [item[0] for item in located if item]
+    try:
+        locks.extend(
+            t.path
+            for t in targets_for(paths, root or Path.cwd(), {})
+            if t.path not in paths
+        )
+    except ValueError as exc:
+        raise logging.Error(message=str(exc)) from exc
+    return list(dict.fromkeys(locks))
 
 
 def bump_version_files(
@@ -104,9 +128,10 @@ def bump_version_files(
     project_root: Path | None = None,
     pyproject_only: bool = False,
     version_files: tuple[Path, ...] | None = None,
+    patterns: tuple[tuple[Path, str], ...] = (),
     versioning_scheme: str = "semver",
 ) -> list[Path]:
-    """Bumps version strings in pyproject.toml and optionally Python source files.
+    """Bump selected manifests, their lockfiles and Python version assignments.
 
     The search deliberately never descends into virtualenvs, ``site-packages``,
     package caches, or gitignored directories, and refuses files a build backend
@@ -125,10 +150,22 @@ def bump_version_files(
         project_root=project_root,
         pyproject_only=pyproject_only,
         version_files=version_files,
+        patterns=patterns,
     )
     bumped: list[Path] = []
-    with rollback_file_updates([*paths, *plan_lock_files(paths)]):
+    try:
+        targets = targets_for(paths, project_root or Path.cwd(), dict(patterns))
+        _, edits = render_targets(targets, new_version)
+    except ValueError as exc:
+        raise logging.Error(message=str(exc)) from exc
+    with rollback_file_updates([*paths, *plan_lock_files(paths, project_root)]):
+        for path, text in edits.items():
+            if path.read_bytes() != text.encode("utf-8"):
+                atomic_write_text(path, text)
+                bumped.append(path)
         for path in paths:
+            if path.name in ADAPTERS or path in dict(patterns):
+                continue
             before = path.read_bytes()
             updated = (
                 update_pyproject_toml(path, new_version)

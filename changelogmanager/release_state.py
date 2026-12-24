@@ -9,6 +9,7 @@ helpers let every command find it and finish it, rather than bump past it.
 
 from __future__ import annotations
 
+import glob
 import json
 import re
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ from changelogmanager.lockfile import find_lock, local_versions, project_name
 from changelogmanager.recovery import git, manifest_name, tag_sha
 from changelogmanager.release_scope import ReleaseScope
 from changelogmanager.vendor.jiggle_version.update import has_editable_python_version
+from changelogmanager.version_targets import render_targets, targets_for
 
 PYTHON_VERSION_RE = re.compile(
     r"^(?:__version__|version)(?:\s*:\s*str)?\s*=\s*['\"]([^'\"]+)['\"]", re.M
@@ -101,8 +103,10 @@ def project_files(scope: ReleaseScope) -> list[Path]:
     return [path for path in scope.version_files if path.name == "pyproject.toml"]
 
 
-def same_version(left: str, right: str) -> bool:
-    """Compares versions, treating ``1.0.0-rc.1`` and ``1.0.0rc1`` as equal."""
+def same_version(left: str, right: str, scheme: str = "pep440") -> bool:
+    """For Python distributions treat ``1.0.0-rc.1`` and ``1.0.0rc1`` as equal."""
+    if scheme != "pep440":
+        return left == right
     try:
         return Version(left) == Version(right)
     except InvalidVersion:
@@ -117,9 +121,9 @@ class Verification:
     checked: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
-    def compare(self, label: str, found: str) -> None:
+    def compare(self, label: str, found: str, scheme: str = "pep440") -> None:
         self.checked.append(f"{label}: {found}")
-        if not same_version(found, self.version):
+        if not same_version(found, self.version, scheme):
             self.problems.append(f"{label} is {found}, expected {self.version}")
 
 
@@ -130,11 +134,16 @@ def verify_release(
     *,
     tag: str | None = None,
     dist: Path | None = None,
+    artifacts: list[str] | None = None,
+    check_artifacts: bool = True,
 ) -> Verification:
     """Checks that everything carrying a version agrees before anything is uploaded."""
     result = Verification(version=version)
 
-    if not any(same_version(item, version) for item in changelog.released_versions()):
+    if not any(
+        same_version(item, version, changelog.versioning_scheme)
+        for item in changelog.released_versions()
+    ):
         result.problems.append(
             f"{changelog.get_file_path()} has no section for {version}; was the version bump merged before tagging?"
         )
@@ -158,9 +167,43 @@ def verify_release(
     for path in scope.version_files or ():
         if path.suffix == ".py":
             verify_python_file(result, path)
+    try:
+        targets = targets_for(
+            scope.version_files or (), scope.root, dict(scope.patterns)
+        )
+        values, _ = render_targets(targets)
+        for field_target, found in values.items():
+            label = f"{field_target.path} {'.'.join(field_target.keys)}"
+            result.compare(label, found, changelog.versioning_scheme)
+    except ValueError as exc:
+        result.problems.append(str(exc))
+    if check_artifacts:
+        for pattern in scope.artifacts:
+            verify_artifacts(result, str(Path(glob.escape(str(scope.root))) / pattern))
+        for pattern in artifacts or ():
+            verify_artifacts(result, pattern)
     if dist is not None:
         verify_distributions(result, dist, package_name(scope))
     return result
+
+
+def verify_artifacts(result: Verification, pattern: str) -> None:
+    """Check each glob independently, accepting platform and extension suffixes."""
+    token = re.compile(
+        r"(?<![A-Za-z0-9.])v?"
+        + re.escape(result.version)
+        + r"(?![A-Za-z0-9+]|\.\d|-(?:alpha|beta|rc|dev|pre)(?:[.\d_-]|$))"
+    )
+    matches = glob.iglob(pattern, recursive=True)  # noqa: PTH207 - absolute CLI globs
+    files = sorted(path for path in map(Path, matches) if path.is_file())
+    if not files:
+        result.problems.append(f"No artifacts matched {pattern}")
+    for path in files:
+        result.checked.append(str(path))
+        if not token.search(path.name):
+            result.problems.append(
+                f"{path.name} does not contain version {result.version}"
+            )
 
 
 def verify_project(result: Verification, path: Path) -> None:

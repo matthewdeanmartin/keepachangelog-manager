@@ -83,7 +83,7 @@ def inspect_components(config: str) -> list[dict[str, Any]]:
                 "Version bumps require explicit version_files in a multi-component project"
             )
         for path in scope.version_files or ():
-            issue = version_file_issue(path)
+            issue = version_file_issue(path, scope.root, scope.patterns)
             if issue:
                 bump_issues.append(issue)
         if scope.version_files is not None or project.get("defaults", {}).get(
@@ -116,6 +116,7 @@ def inspect_components(config: str) -> list[dict[str, Any]]:
                 ),
                 "match": component_match_globs(item),
                 "fallback": not component_match_globs(item),
+                "artifacts": list(scope.artifacts),
                 "version_files": (
                     [str(path) for path in scope.version_files]
                     if scope.version_files is not None

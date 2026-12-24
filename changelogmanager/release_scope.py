@@ -10,6 +10,7 @@ from string import Formatter
 from typing import Any
 
 import changelogmanager.llvm_diagnostics as logging
+from changelogmanager.version_targets import ADAPTERS, LOCKS
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,8 @@ class ReleaseScope:
     monorepo: bool = False
     # versioning.scheme = "any": versions need not start with a digit.
     free_versions: bool = False
+    patterns: tuple[tuple[Path, str], ...] = ()
+    artifacts: tuple[str, ...] = ()
 
     def version_pattern(self) -> str:
         first = "[0-9A-Za-z]" if self.free_versions else "[0-9]"
@@ -139,27 +142,55 @@ def resolve_release_scopes(
             )
         tags[sample] = name
         paths = None
+        patterns = []
+        artifacts = item.get("artifacts", [])
+        if not isinstance(artifacts, list) or not all(
+            isinstance(x, str)
+            and x
+            and not Path(x).anchor
+            and ".." not in Path(x).parts
+            for x in artifacts
+        ):
+            raise logging.Error(
+                message=f"Component {name!r} artifacts must be a list of relative glob patterns"
+            )
         if "version_files" in item:
             values = item["version_files"]
-            if (
-                not isinstance(values, list)
-                or not values
-                or not all(isinstance(value, str) and value for value in values)
-            ):
+            if not isinstance(values, list) or not values:
                 raise logging.Error(
                     message=f"Component {name!r} version_files must be a nonempty list of paths"
                 )
             resolved = []
-            for value in values:
+            for entry in values:
+                value = entry.get("path") if isinstance(entry, dict) else entry
+                if not isinstance(value, str) or not value:
+                    raise logging.Error(message=f"Invalid version file in {name!r}")
+
                 path = (root / value).resolve()
                 if Path(value).is_absolute() or not path.is_relative_to(root):
                     raise logging.Error(
                         message=f"Version file escapes the configuration directory: {value}"
                     )
-                if path.name != "pyproject.toml" and path.suffix != ".py":
-                    raise logging.Error(
-                        message=f"Unsupported version file: {value}; use pyproject.toml or a Python file"
-                    )
+                builtin = (
+                    path.name in ADAPTERS
+                    or path.name == "pyproject.toml"
+                    or path.suffix == ".py"
+                )
+                if isinstance(entry, dict):
+                    pattern = entry.get("pattern")
+                    if (
+                        not isinstance(pattern, str)
+                        or pattern.count("{version}") != 1
+                        or pattern == "{version}"
+                        or builtin
+                        or path.name in LOCKS | {"uv.lock"}
+                    ):
+                        raise logging.Error(
+                            message=f"Invalid version pattern for {value}, use one {{version}} in a custom file"
+                        )
+                    patterns.append((path, pattern))
+                elif not builtin:
+                    raise logging.Error(message=f"Unsupported version file: {value}")
                 if path in owned:
                     raise logging.Error(
                         message=f"Version file {value!r} is owned by both {owned[path]!r} and {name!r}"
@@ -167,7 +198,15 @@ def resolve_release_scopes(
                 owned[path] = name
                 resolved.append(path)
             paths = tuple(resolved)
-        scope = ReleaseScope(name, root, paths, template, len(components) > 1)
+        scope = ReleaseScope(
+            name,
+            root,
+            paths,
+            template,
+            len(components) > 1,
+            patterns=tuple(patterns),
+            artifacts=tuple(artifacts),
+        )
         for other in scopes.values():
             prefix = max((scope.tag_parts()[0], other.tag_parts()[0]), key=len)
             suffix = max((scope.tag_parts()[1], other.tag_parts()[1]), key=len)

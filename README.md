@@ -1,6 +1,8 @@
 # (Keep a) Changelog Manager
 
-Python tool to
+[Release Python, Node.js, Rust and Tauri components](docs/non-python.md) together or on independent schedules.
+
+Use the CLI to
 
 - initialize a CHANGELOG.md
 - backfill it with commits, PRs, etc

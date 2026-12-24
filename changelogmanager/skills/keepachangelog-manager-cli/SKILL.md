@@ -43,6 +43,8 @@ Prefer the `changelogmanager` CLI over manual changelog edits when the task maps
 - When a release fails, never bump again to get past it. Fix the problem, run `release-rollback --tag TAG --retry`, and release the same version. Use `release-verify --tag TAG --dist dist` before uploading.
 - For failed GitHub releases, use `release-rollback --dry-run` before applying. Add `--restore-unreleased --restore-versions` to recover files, `--bump-commit SHA` for older releases without manifests, and `--commit --push` only when requested. `--no-github`, `--no-local-tag`, and `--no-remote-tag` select deletion steps. Use `--resume PATH` with the original action flags after a partial failure. `--check-pypi PACKAGE` checks publication before applying; dry-run remains offline. Read current `release-rollback --help` because older installed releases support deletion only.
 
+- List `package.json`, `Cargo.toml`, `tauri.conf.json` and Python version files together in a component's `version_files` for a shared release. Use separate components for independent releases. Companion lockfiles update automatically. Run `components validate` and preview with `release --bump-versions --dry-run`.
+- Verify installer or archive names with repeatable `release-verify --artifacts "dist/*.exe"` patterns. Every pattern must match and each file must carry the release version.
 - Use `--dry-run` before mutating files when preview helps
 - Use `--json` or `--quiet` for automation
 - Pass `--input-file` for non-default changelog paths

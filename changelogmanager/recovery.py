@@ -20,6 +20,7 @@ from changelogmanager.changelog_reader import ChangelogReader
 from changelogmanager.file_updates import atomic_write_text, rollback_file_updates
 from changelogmanager.lockfile import LOCKFILE, restore_local_versions
 from changelogmanager.release_scope import ReleaseScope
+from changelogmanager.version_targets import Target, read, restore_targets, targets_for
 
 
 def git(*args: str) -> str:
@@ -250,7 +251,18 @@ def plan_recovery(
     if version not in reader.read(text=bumped) or version in reader.read(text=previous):
         raise logging.Error(message=f"Commit {sha} is not the bump for {tag}")
     changed = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines()
+    structured: dict[str, list[Target]] = {}
     if scope.version_files is not None:
+        if restore_versions:
+            try:
+                for field in targets_for(
+                    scope.version_files, scope.root, dict(scope.patterns)
+                ):
+                    structured.setdefault(
+                        field.path.relative_to(root).as_posix(), []
+                    ).append(field)
+            except ValueError as exc:
+                raise logging.Error(message=str(exc)) from exc
         allowed = {
             path.resolve().relative_to(root).as_posix() for path in scope.version_files
         }
@@ -282,6 +294,20 @@ def plan_recovery(
                     message=f"Version restoration conflicts in {filename}; resolve the changed version manually"
                 )
             target = restored
+        elif filename in structured and restore_versions:
+            path = safe_path(root, filename)
+            current = read(path)
+            try:
+                target = restore_targets(
+                    structured[filename],
+                    read_at(base, filename),
+                    read_at(sha, filename),
+                    current,
+                )
+            except (ValueError, TypeError, AttributeError, KeyError) as exc:
+                raise logging.Error(
+                    message=f"Version restoration conflicts in {filename}: {exc}"
+                ) from exc
         elif filename in allowed and restore_versions:
             path = safe_path(root, filename)
             current = path.read_text(encoding="utf-8")
@@ -451,7 +477,9 @@ def execute_recovery(
             message="Commit or stash unrelated working-tree changes first"
         )
     for item in plan["files"]:
-        current = safe_path(root, item["path"]).read_text(encoding="utf-8")
+        current = read(safe_path(root, item["path"]))
+        if "\r\n" not in item["before"]:
+            current = current.replace("\r\n", "\n")
         permitted = (
             (item["after"],)
             if actions["files"] in {"succeeded", "already_absent"}

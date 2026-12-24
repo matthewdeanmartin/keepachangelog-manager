@@ -52,8 +52,8 @@ use `{component}-v{version}`. When adding a second component to an existing proj
 set the original component's template explicitly if you want to keep its existing
 `v{version}` history. Existing tags are never renamed.
 
-`version_files` is an exact list of Python files and `pyproject.toml` files, not
-globs. Multi-component version bumps require it. Files must remain inside the
+`version_files` lists exact paths. A release can combine Python files, `pyproject.toml`,
+`package.json`, `Cargo.toml`, `tauri.conf.json` and [custom version patterns](non-python.md). Multi-component version bumps require it. Files must remain inside the
 configuration directory and cannot belong to two components. Changelogs also
 cannot have two owners. Duplicate names, invalid routing settings, and overlapping
 tag namespaces are rejected when the configuration is loaded.
@@ -172,7 +172,7 @@ kaclm --component core release --bump-versions --dry-run --yes
 kaclm --component core release --bump-versions --yes
 ```
 
-The Python version files in the configuration must already exist and contain
+The version files in the configuration must already exist and contain
 editable versions. Omit `--bump-versions` if the tool only manages your changelog.
 To release the plugin, run the same commands with `--component plugin`; it can
 release on a different schedule and use the same version number as core.
