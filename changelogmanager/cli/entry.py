@@ -10,6 +10,7 @@ from pathlib import Path
 import changelogmanager.llvm_diagnostics as logging
 from changelogmanager import _json_compat as json_compat
 from changelogmanager.changelog import Changelog
+from changelogmanager.cli import prompts
 from changelogmanager.cli.commands import run_validate_all
 from changelogmanager.cli.config_resolve import (
     apply_config_defaults,
@@ -39,6 +40,8 @@ def main(  # pylint: disable=too-many-return-statements
             verbose=bool(getattr(args, "verbose", False)),
         )
         logger.info("Starting CLI command %s", getattr(args, "command", "<none>"))
+        if getattr(args, "choose_component", False):
+            prompts.choose_component(args, resolve_config(args.config))
         if args.command == "gui":
             from changelogmanager.gui import (
                 run_gui,
@@ -60,6 +63,10 @@ def main(  # pylint: disable=too-many-return-statements
         )
         apply_config_defaults(args, config_for_defaults)
         configure_logging(args.error_format)
+        if args.command == "backfill" and getattr(args, "interactive", False):
+            prompts.guide_backfill(args)
+        if args.command == "add" and (not args.change_type or not args.message):
+            prompts.require_terminal(args, "Supply --change-type and --message")
 
         # --all branch for validate uses an aggregate flow, no single changelog load.
         if args.command == "validate" and getattr(args, "all_components", False):

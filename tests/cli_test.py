@@ -270,6 +270,9 @@ def test_add_without_arguments_uses_prompt_answers(tmp_path, monkeypatch, mocker
     """Interactive add should still work when argparse leaves fields unset."""
 
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "changelogmanager.cli.prompts.interactive_enabled", lambda: True
+    )
     changelog_path = Path("CHANGELOG.md")
     write_changelog(changelog_path)
     mocker.patch(

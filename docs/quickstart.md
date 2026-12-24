@@ -8,6 +8,9 @@ This page walks you from zero to a working changelog in a few minutes.
 uv tool install keepachangelog-manager-fork
 ```
 
+The install gives you two equivalent commands, `kaclm` and `changelogmanager`.
+For a browser-only introduction to tasks and fragments, [try KATL](katl.md).
+
 ## 2. Create a changelog
 
 In your project root:
@@ -58,6 +61,8 @@ left alone.
 
 ## 3. Add a change
 
+Run `kaclm add` to answer prompts, or supply both values in one command.
+
 ```sh
 changelogmanager add --change-type added --message "Initial release"
 ```
@@ -84,21 +89,11 @@ The `[Unreleased]` section is renamed to the inferred next version with today's 
 - Initial release
 ```
 
-> **If your `pyproject.toml` also contains a `version = "..."` line**, that string must
-> match the released version before you build and publish. Use `--bump-versions` to update
-> it in the same step:
->
-> ```sh
-> changelogmanager release --bump-versions --yes
-> ```
->
-> Without this, the changelog and `pyproject.toml` (and any `__version__` in your source)
-> will drift, and your package will be published under the wrong version number.
-> See [Syncing version strings](releases.md#syncing-version-strings-with---bump-versions)
-> for the full details. This works out of the box — no extra to install.
->
-> Commit this change **before** you create the release tag. To automate it, see
-> [GitHub automation](github.md).
+If your build reads a version from a file, use `kaclm release --bump-versions`
+**instead of** the plain release above. Preview it first with `--dry-run`.
+See [version syncing](releases.md#syncing-version-strings-with---bump-versions)
+for Python defaults and the [mixed repository guide](non-python.md) for
+upcoming npm, Cargo and Tauri support. Commit the changes before tagging.
 
 ## 5. Validate at any time
 
@@ -118,7 +113,8 @@ This can reorder released versions, lowercase change-type headings, drop empty s
 
 ## 6. Edit or remove an unreleased entry
 
-List entries with their indices:
+Run these examples before releasing, while the entry is still in `[Unreleased]`.
+First list entries with their indices.
 
 ```sh
 changelogmanager remove --list

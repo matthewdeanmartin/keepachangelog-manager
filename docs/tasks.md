@@ -10,6 +10,8 @@ If you want to capture work before it becomes polished release notes,
 All three can feed future release notes without forcing you to edit
 `CHANGELOG.md` directly on day one.
 
+For a browser board over `tickets/` and `changelog.d/`, see [KATL](katl.md).
+
 ## Using `TASKS.md`
 
 This workflow is useful when you want a plain Markdown planning file that stays

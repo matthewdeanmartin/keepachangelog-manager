@@ -12,6 +12,7 @@ changelogmanager [GLOBAL OPTIONS] COMMAND [COMMAND OPTIONS]
 |---|---|---|
 | `--config` | auto-detect | Path to `changelogmanager.toml`, `.changelogmanager.toml`, or `pyproject.toml` |
 | `--component` | `default` | Component name from config |
+| `--choose-component` | off | Choose a configured component in a terminal instead of passing `--component NAME` |
 | `-f`, `--error-format` | `llvm` | Diagnostic format: `llvm` or `github` |
 | `--input-file` | `CHANGELOG.md` | Changelog path to operate on |
 | `--info` | off | Enable runtime info/warning/error logs on stderr |
@@ -85,7 +86,8 @@ Promote `[Unreleased]` to a dated release.
 changelogmanager release [--override-version VERSION] [--yes] [--bump-versions] [--pyproject-only] [--dry-run]
 ```
 
-`--bump-versions` also updates `pyproject.toml`, `uv.lock` and Python `__version__` strings.
+`--bump-versions` updates [version files](releases.md#syncing-version-strings-with---bump-versions) alongside the changelog. Use `--dry-run` to preview the changes.
+For npm, Cargo and Tauri, list manifests explicitly in [component configuration](non-python.md) (unreleased).
 
 ### `to-json`
 
@@ -133,6 +135,25 @@ changelogmanager edit --change-type TYPE --index N [--message TEXT] [--new-chang
 ```
 
 ## Task and fragment staging
+
+In a terminal, omit the type or message from `tasks add` or `fragments add`
+to fill in missing values and confirm before writing. Omit the selector from
+`tasks check` or `tasks uncheck` to pick from open or completed tasks.
+The picker shows line numbers so tasks with identical text remain distinct.
+
+```sh
+kaclm --choose-component tasks check
+kaclm fragments add --change-type fixed
+```
+
+For scripts, supply the positional arguments shown below or use the named options.
+These commands do not prompt with `--quiet`, `--json` or non-terminal input.
+
+```sh
+kaclm --component api tasks add -t added -m "Support CSV export"
+kaclm --component api tasks check --selector "Support CSV export"
+kaclm fragments add --change-type fixed --message "Preserve CSV headers" --slug issue-123
+```
 
 ### `tasks`
 
@@ -190,6 +211,12 @@ changelogmanager fragments collect [--fragment-dir DIR] [--consume archive|delet
 ### `backfill`
 
 Backfill missing release sections from existing history.
+
+Run `kaclm backfill --interactive` for a guided preview. Supply any known
+options, for example `--source local --until HEAD`, to skip those questions.
+Leave either range prompt blank for the default. A remote source may fetch
+data. The preview never writes changes. To apply them, run `backfill` again
+with the chosen flags and omit `--interactive` and `--dry-run`.
 
 ```sh
 changelogmanager backfill [--source SOURCE] [--repository OWNER/REPO] [--package NAME] [--since REF] [--until REF] [--missing-only|--no-missing-only] [--include-unreleased] [--strategy conservative|merge|replace] [--commit-schema auto|conventional|gitmoji|keepachangelog] [--max-commits N] [--dry-run]
@@ -293,10 +320,19 @@ finishes an unpublished version before suggesting a new one.
 ### `release-verify`
 
 ```sh
-changelogmanager release-verify [--tag TAG] [--version VERSION] [--dist DIR]
+changelogmanager release-verify [--tag TAG] [--version VERSION] [--dist DIR] [--artifacts GLOB ...]
 ```
 
-Exits non-zero if the tag, changelog, version files, `uv.lock` or built files disagree.
+Exits non-zero on a version mismatch. Use `--dist` for Python wheels and source distributions.
+
+**Unreleased** — Repeat `--artifacts` for additional filename checks. Each glob
+must match and every matched filename must contain the version. Quote patterns
+to prevent shell expansion. CLI paths start in the current directory and
+[configured patterns](non-python.md) start in the configuration directory.
+
+```sh
+kaclm --component desktop release-verify --artifacts "dist/*.exe" --artifacts "dist/*.zip"
+```
 
 ### `release-rollback`
 

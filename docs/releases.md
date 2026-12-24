@@ -9,10 +9,11 @@ For publishing to GitHub or GitLab, see [GitHub automation](github.md) and [GitL
 Before using `release`, decide where your project's authoritative version number lives.
 
 **Option A — changelog is the single source of truth.**
-If your build does not read a static version string from `pyproject.toml` or source files, `changelogmanager release` is enough.
+If your build takes its version directly from the changelog, `changelogmanager release` is enough.
 
 **Option B — version appears in multiple places.**
-If your project also stores the version in `pyproject.toml` or Python `__version__` strings, keep those files in sync with `--bump-versions`.
+Use `release --bump-versions` to update the changelog and version files together.
+For packages with different release schedules, give each [component](components.md) its own changelog.
 
 ## Automatic version bump
 
@@ -158,32 +159,31 @@ Without `--yes`, non-interactive runs are refused. Use `--dry-run` first if you 
 
 ## Syncing version strings with `--bump-versions` { #syncing-version-strings-with---bump-versions }
 
-If your project stores the version outside the changelog, use `--bump-versions` to keep everything aligned in one step. This is built in — no extra to install.
-
-Release and sync together:
+Preview the files that will change, then promote `[Unreleased]` and write the new version.
 
 ```sh
-changelogmanager release --bump-versions --yes
+kaclm release --bump-versions --dry-run
+kaclm release --bump-versions --yes
 ```
 
-That command:
+For a single Python project using the defaults, this updates `[project].version`
+in `pyproject.toml`, Python `__version__` strings and the project's entry in
+an existing `uv.lock`. Add `--pyproject-only` to skip Python source files.
 
-1. promotes `[Unreleased]` to the released version in `CHANGELOG.md`
-1. updates `[project] version` in `pyproject.toml`
-1. updates Python `__version__ = "..."` strings unless you opt out
-1. updates your project's own version in `uv.lock`, if there is one
-
-Limit the bump to `pyproject.toml` only:
+**Mixed repositories (unreleased)** — Declare the version scheme and list
+`version_files` for each component. In the [desktop and SDK example](non-python.md),
+the following preview covers npm, Cargo, Tauri and an installer script.
+The Python SDK keeps its own version.
 
 ```sh
-changelogmanager release --bump-versions --pyproject-only --yes
+kaclm --component desktop release --bump-versions --dry-run
 ```
 
-Preview without writing:
+After releasing and building, run `kaclm --component desktop release-verify`
+to check the configured installer filenames. Use `--artifacts "dist/*.zip"`
+for an additional archive check. Use `--dist` for Python wheels and source distributions.
 
-```sh
-changelogmanager release --bump-versions --dry-run
-```
+### Python release example
 
 JSON output includes the bumped files:
 

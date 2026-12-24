@@ -41,21 +41,30 @@ Changelog types (`added`, `changed`, `deprecated`, `removed`, `fixed`,
 
 ## Data backend
 
-This build is **local-first**: it ships sample tickets and persists edits to
-`localStorage`, so non-developers can use it with zero GitHub setup. The
-`RepoService` tracks dirty files; a future GitHub layer (Octokit + PAT) can
-scan a repo into the same model and turn `dirtyPaths()` into a branch + PR
-without changing the UI.
+The [public KATL app](https://matthewdeanmartin.github.io/keepachangelog-manager/app/)
+is deployed separately from the Python package. Choose a workspace in the app.
+
+- **Sample workspace** keeps edits in browser storage.
+- **Local folder** reads and writes a checkout in browsers with file system access.
+- **GitHub** reads a repository with a personal access token and submits changes
+  on a new branch as a pull request.
+
+Server deployments also offer the KATL server backend and conflict resolution.
+Local development can generate `public/dev-katl.json` from `~/katl/katl.env`.
+Keep that file private. Production builds exclude it.
 
 ## Develop
 
+Use the Node.js release in [`.nvmrc`](.nvmrc) to match the Pages workflow.
+
 ```sh
 cd web
-npm install
+nvm use           # if using nvm
+npm ci
 npm start          # ng serve, http://localhost:4200
 npm test           # vitest run — pure-logic specs, runs in Node, no browser
 npm run test:watch # vitest in watch mode
-npm run build -- --base-href=/keepachangelog-manager/
+npm run build:pages
 ```
 
 Deployed to GitHub Pages by [`.github/workflows/web-pages.yml`](../.github/workflows/web-pages.yml).

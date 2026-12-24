@@ -6,11 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Pick a component with `--choose-component`, select tasks to check or reopen, and fill in missing fields for `tasks add` and `fragments add` interactively. Existing positional arguments and new named options support scripts.
+- Preview history imports with `backfill --interactive`. The guided preview leaves the changelog unchanged.
 - Release Node.js, Rust, Tauri and Python packages together or on independent schedules. List each component's version files to update its manifests, matching npm and Cargo lockfile entries, and custom version strings.
 - Check installers and archives with `release-verify --artifacts` or configure artifact globs per component. Each pattern must match files carrying the release version.
 - In Tkinter, configure the active component's version files, tag template and artifact globs, override the release version, verify builds and limit GitHub releases to pending versions.
 
+### Changed
+- KATL, the separately deployed web app, now uses Angular 22 and Node.js 26.15.1.
+
 ### Fixed
+- KATL production builds exclude the local development connection file.
 - Saving Tkinter settings preserves sibling components and their release settings. Opening a configuration selects a configured changelog even when no component is named `default`.
 - Previewing or cancelling a release in Tkinter leaves the changelog and unsaved edits intact.
 

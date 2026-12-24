@@ -715,7 +715,8 @@ def command_tasks(args: argparse.Namespace, ctx: CliContext) -> None:
         return
 
     if subcommand == "add":
-        task_files.add_task(task_path, args.change_type, args.message)
+        change_type, message = prompts.sidecar_entry(args, task_path)
+        task_files.add_task(task_path, change_type, message)
         emit(
             ctx,
             text=f"Added task to {task_path}",
@@ -726,9 +727,17 @@ def command_tasks(args: argparse.Namespace, ctx: CliContext) -> None:
 
     if subcommand in {"check", "uncheck"}:
         checked = subcommand == "check"
+        selector = prompts.explicit_value(
+            args.selector, args.selector_option, "--selector"
+        )
+        if selector is None:
+            prompts.require_terminal(
+                args, "Supply a task line number or exact text with --selector"
+            )
+            selector = prompts.pick_task(task_files.parse_task_file(task_path), checked)
         source = str(options.get("done_date_source", "today"))
         task = task_files.set_task_checked(
-            task_path, args.selector, checked=checked, done_date_source=source
+            task_path, selector, checked=checked, done_date_source=source
         )
         verb = "Checked" if checked else "Unchecked"
         emit(
@@ -890,8 +899,9 @@ def command_fragments(args: argparse.Namespace, ctx: CliContext) -> None:
         return
 
     if subcommand == "add":
+        change_type, message = prompts.sidecar_entry(args, fragment_dir)
         path = fragment_files.write_fragment(
-            fragment_dir, args.change_type, args.message, getattr(args, "slug", None)
+            fragment_dir, change_type, message, getattr(args, "slug", None)
         )
         emit(
             ctx,

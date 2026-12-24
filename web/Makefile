@@ -49,7 +49,7 @@ build: ## Production build to dist/web
 	npm run build
 
 build-pages: ## Production build with the GitHub Pages base href
-	npm run build -- --base-href=/keepachangelog-manager/
+	npm run build:pages
 
 # ---------------------------------------------------------------------------
 # Operational

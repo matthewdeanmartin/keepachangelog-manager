@@ -1,15 +1,19 @@
 # (Keep a) Changelog Manager
 
-[Release Python, Node.js, Rust and Tauri components](docs/non-python.md) together or on independent schedules.
+[Product page](https://matthewdeanmartin.github.io/keepachangelog-manager/) ·
+[Documentation](https://keepachangelog-manager.readthedocs.io/en/latest/) ·
+[KATL browser app](https://matthewdeanmartin.github.io/keepachangelog-manager/app/)
 
-Use the CLI to
+Write changes in `[Unreleased]`, validate `CHANGELOG.md` in CI and turn a dated
+section into release notes for GitHub or GitLab. Start with an empty file or
+backfill your history from tags, commits and pull requests.
 
-- initialize a CHANGELOG.md
-- backfill it with commits, PRs, etc
-- CLI and GUI to edit and update entries
-- Validate
-- Create a Github or Gitlab release page with CHANGLOG.md as note.
-- manage tasks with the same schema as KACL
+- **Terminal** — Run `kaclm add` for prompts or supply `--change-type` and `--message` in scripts.
+- **Desktop** — The desktop app ships with the CLI. Run `kaclm gui` with Tkinter installed.
+- **Browser** — Use [KATL](docs/katl.md) to manage tasks and changelog fragments in Markdown. The web app is hosted separately.
+
+**Unreleased** — [Release Python, Node.js, Rust and Tauri components](docs/non-python.md)
+together or on independent schedules. Check the [changelog](CHANGELOG.md) for changes since the last PyPI release.
 
 It supports these standards
 
@@ -29,10 +33,6 @@ uv tool install keepachangelog-manager-fork
 The package name on PyPI is `keepachangelog-manager-fork`. The installed command is `kaclm` (short, canonical) or the
 longer `changelogmanager`; both are equivalent. The examples below use `changelogmanager`, but `kaclm` works
 everywhere in its place.
-
-[Homepage](https://matthewdeanmartin.github.io/keepachangelog-manager/) ·
-[Documentation](https://keepachangelog-manager.readthedocs.io/en/latest/) ·
-[KATL browser app](https://matthewdeanmartin.github.io/keepachangelog-manager/app/)
 
 > **Deprecated aliases:** `keepachangelog-manager` and `kacl-gui` still work but print a deprecation warning — use
 > `kaclm`/`changelogmanager` and `kaclm gui` instead. (`kacl` and `kacl-cli` are separate, unrelated tools on PyPI.)
@@ -181,10 +181,10 @@ Then promote `[Unreleased]` into a real release:
 changelogmanager release --yes
 ```
 
-If your version also lives in `pyproject.toml` or Python `__version__` strings, do it in one step (built in, no extra to
-install):
+To update version files in the same step, use the following commands instead. See the [release guide](docs/releases.md).
 
 ```sh
+changelogmanager release --bump-versions --dry-run
 changelogmanager release --bump-versions --yes
 ```
 

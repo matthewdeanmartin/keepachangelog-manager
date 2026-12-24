@@ -29,6 +29,7 @@ nav:
   - Scripting and CI integration: scripting.md
   - CLI reference: cli.md
   - Desktop GUI: gui.md
+  - KATL browser app: katl.md
   - Pre-commit: precommit.md
   - Generic CI: CI.md
   - GitHub automation: github.md

@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: '24'
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
@@ -53,7 +53,7 @@ jobs:
       - run: npm test
       - run: npm run dead-code
       # The app lives below the Hugo homepage.
-      - run: npm run build -- --base-href=/keepachangelog-manager/app/
+      - run: npm run build:pages
       - name: Install verified Hugo Extended
         working-directory: .
         env:

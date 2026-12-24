@@ -9,6 +9,7 @@ front-ends (the GUI, CI) never pull prompting code into their decision paths.
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from collections.abc import Mapping
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import changelogmanager.llvm_diagnostics as logging
 from changelogmanager.change_types import TYPES_OF_CHANGE
 from changelogmanager.changelog import Changelog
-from changelogmanager.config import VERSIONING_SCHEMES
+from changelogmanager.config import VERSIONING_SCHEMES, get_components_from_config
 from changelogmanager.runtime_logging import VERBOSE, get_logger
 from changelogmanager.skill_bundle import (
     CLAUDE_PERSONAL_SKILLS_DIR,
@@ -27,7 +28,17 @@ from changelogmanager.skill_bundle import (
 )
 
 if TYPE_CHECKING:
-    pass
+    from changelogmanager.tasks import TaskItem
+
+BACKFILL_SOURCES = (
+    "tags",
+    "commits",
+    "local",
+    "github-releases",
+    "github-prs",
+    "pypi",
+    "all",
+)
 
 logger = get_logger(__name__)
 
@@ -47,7 +58,100 @@ def _get_inquirer() -> Any:
 def interactive_enabled() -> bool:
     """Returns True when prompting the user for missing input is appropriate."""
 
-    return sys.stdin.isatty()
+    return bool(sys.stdin and sys.stdin.isatty())
+
+
+def require_terminal(args: argparse.Namespace, hint: str) -> None:
+    """Guard new prompts so batch jobs never wait for input."""
+    if args.json or args.quiet or not interactive_enabled():
+        raise logging.Error(message=f"Interactive input is unavailable. {hint}.")
+
+
+def choose(label: str, choices: list[str], default: str | None = None) -> str:
+    inq = _get_inquirer()
+    answers = inq.prompt(
+        [inq.List("selection", message=label, choices=choices, default=default)]
+    )
+    if not answers:
+        raise logging.Info(message="Selection cancelled")
+    return str(answers["selection"])
+
+
+def choose_component(args: argparse.Namespace, config: str | None) -> None:
+    require_terminal(args, "Supply --component NAME")
+    if not config:
+        raise logging.Error(message="--choose-component requires a configuration file")
+    if getattr(args, "all_components", False) or (
+        args.command == "components"
+        and (args.components_command != "show" or args.name)
+    ):
+        raise logging.Error(
+            message="--choose-component requires a single component command without an explicit name"
+        )
+    choices = {
+        f"{item['name']}  ({item['changelog']})": item["name"]
+        for item in get_components_from_config(config)
+    }
+    args.component = choices[choose("Choose a component", list(choices))]
+
+
+def explicit_value(positional: str | None, option: str | None, flag: str) -> str | None:
+    if positional is not None and option is not None:
+        raise logging.Error(message=f"Supply {flag} or its positional value only once")
+    return option if option is not None else positional
+
+
+def sidecar_entry(args: argparse.Namespace, path: Path) -> tuple[str, str]:
+    """Prompt for just the missing fields of a task or fragment."""
+    kind = explicit_value(args.change_type, args.type_option, "--change-type")
+    text = explicit_value(args.message, args.message_option, "--message")
+    if not kind or not text:
+        require_terminal(args, "Supply --change-type and --message")
+        entry = prompt_for_missing_add_arguments(kind, text, target=str(path))
+        if entry["confirm"] != "Yes":
+            raise logging.Info(message="Adding entry cancelled")
+        kind, text = entry["change_type"], entry["message"]
+    if not text.strip():
+        raise logging.Error(message="Entry text cannot be empty")
+    return kind, text
+
+
+def pick_task(tasks: list[TaskItem], checking: bool) -> str:
+    choices = {
+        f"{task.line} [{task.change_type or 'unknown'}] {task.text}": str(task.line)
+        for task in tasks
+        if task.checked != checking
+    }
+    if not choices:
+        raise logging.Info(
+            message="No unchecked tasks" if checking else "No checked tasks"
+        )
+    label = "Which task is done?" if checking else "Which task should be reopened?"
+    return choices[choose(label, list(choices))]
+
+
+def guide_backfill(args: argparse.Namespace) -> None:
+    """Collect missing inputs, then use the ordinary read-only planning path."""
+    require_terminal(args, "Use backfill --source SOURCE --dry-run")
+    args.dry_run = True
+    if not args.include_unreleased:
+        if "source" not in getattr(args, "explicit_options", ()):
+            args.source = choose(
+                "History source", list(BACKFILL_SOURCES), default="local"
+            )
+        if (
+            args.source in {"github-releases", "github-prs", "all"}
+            and not args.repository
+        ):
+            args.repository = prompt_text("GitHub repository (owner/repo)")
+            if not args.repository:
+                raise logging.Error(message="Supply --repository owner/repo")
+        if args.source == "pypi" and not args.package:
+            args.package = prompt_text("PyPI package name")
+    if not args.since:
+        args.since = prompt_text("Start ref (blank for default)") or None
+    if not args.include_unreleased and not args.until:
+        args.until = prompt_text("End ref (blank for default)") or None
 
 
 def config_prompt_choices(
@@ -225,7 +329,7 @@ def prompt_for_config_init(  # pylint: disable=too-many-locals
 
 
 def prompt_for_missing_add_arguments(
-    change_type: str | None, message: str | None
+    change_type: str | None, message: str | None, *, target: str = "CHANGELOG.md"
 ) -> dict[str, str]:
     """Prompts for any missing add arguments."""
 
@@ -250,21 +354,21 @@ def prompt_for_missing_add_arguments(
 
     if not message:
         inq = _get_inquirer()
-        prompts.append(
-            inq.Text("message", message="Message of the changelog entry to add")
-        )
+        prompts.append(inq.Text("message", message="Entry text"))
 
     if prompts:
         inq = _get_inquirer()
         prompts.append(
             inq.List(
                 "confirm",
-                message="Apply changes to your CHANGELOG.md",
+                message=f"Apply changes to {target}?",
                 choices=["Yes", "No"],
                 default="Yes",
             )
         )
         changelog_entry = inq.prompt(prompts) or {}
+        if not changelog_entry:
+            raise logging.Info(message="Adding entry cancelled")
 
     if change_type:
         changelog_entry.setdefault("change_type", change_type)

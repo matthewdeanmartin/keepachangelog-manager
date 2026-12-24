@@ -1,8 +1,19 @@
 # keepachangelog-manager
 
-**keepachangelog-manager** is a CLI tool and Python library for managing
-`CHANGELOG.md` files that follow the
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
+[Keep a Changelog Manager](https://matthewdeanmartin.github.io/keepachangelog-manager/)
+helps you collect changes, validate [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+files and prepare releases. The Python package includes a library, a CLI and a desktop app.
+
+| To get started | Use |
+| --- | --- |
+| Write your first entry | [Quick start](quickstart.md) and `kaclm add` |
+| Run checks in CI | [CLI options](cli.md) and [scripting examples](scripting.md) |
+| Edit and release from a desktop | [Tkinter](gui.md) with `kaclm gui` |
+| Plan work in a browser | [KATL](katl.md), a separately hosted task board |
+
+**Unreleased** — [Group Python, Node.js, Rust and Tauri packages](non-python.md)
+by release schedule, or use the [CLI prompts](cli.md) to choose a component,
+stage tasks and preview a backfill. See the [changelog](CHANGELOG.md) for availability.
 
 This project is a fork of the original `keepachangelog-manager`, and it also
 vendors a small subset of the upstream `keepachangelog` parser internally. If

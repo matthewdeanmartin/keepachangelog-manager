@@ -5,6 +5,7 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
+    "build:pages": "ng build --base-href=/keepachangelog-manager/app/",
     "watch": "ng build --watch --configuration development",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -16,6 +17,9 @@
     "prestart": "node scripts/gen-dev-config.mjs"
   },
   "private": true,
+  "engines": {
+    "node": ">=26.15.1 <27"
+  },
   "prettier": {
     "printWidth": 100,
     "singleQuote": true,
@@ -29,29 +33,28 @@
     ]
   },
   "dependencies": {
-    "@angular/common": "^19.2.0",
-    "@angular/compiler": "^19.2.0",
-    "@angular/core": "^19.2.0",
-    "@angular/forms": "^19.2.0",
-    "@angular/platform-browser": "^19.2.0",
-    "@angular/platform-browser-dynamic": "^19.2.0",
-    "@angular/router": "^19.2.0",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@angular/router": "^22.3.4",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "zone.js": "~0.15.0"
   },
   "devDependencies": {
-    "@angular-devkit/build-angular": "^19.2.27",
-    "@angular/cli": "^19.2.27",
-    "@angular/compiler-cli": "^19.2.0",
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
     "@types/node": "^26.0.1",
     "@vitest/coverage-v8": "^4.1.9",
-    "angular-eslint": "21.0.1",
+    "angular-eslint": "22.9.0",
     "eslint": "^9.39.1",
     "knip": "^6.21.0",
     "prettier": "^3.9.0",
-    "typescript": "~5.7.2",
-    "typescript-eslint": "8.46.4",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "8.77.0",
     "vitest": "^4.1.9"
   }
 }

@@ -2,8 +2,12 @@
 
 Keep one changelog per release schedule. Files listed together under a component
 receive the same version. Give independently released packages their own components,
-changelogs and tags. Install the CLI with `uv tool install keepachangelog-manager-fork`.
-The repository itself needs no Python package.
+changelogs and tags. The repository itself needs no Python package.
+
+> **Unreleased.** To try these examples before the next PyPI release, run
+> `uv tool install .` from a checkout of keepachangelog-manager containing
+> these changes. Then run `kaclm` from your project. The CI example below
+> assumes a PyPI release that includes this support.
 
 ## Example mixed repository
 

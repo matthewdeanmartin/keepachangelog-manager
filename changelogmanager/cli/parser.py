@@ -31,6 +31,25 @@ class ExplicitStore(argparse.Action):
         namespace.explicit_options = supplied
 
 
+def add_entry_arguments(parser: argparse.ArgumentParser) -> None:
+    """Keep the original positional syntax alongside named and prompted input."""
+    parser.add_argument("change_type", nargs="?", choices=TYPES_OF_CHANGE)
+    parser.add_argument("message", nargs="?")
+    parser.add_argument(
+        "-t", "--change-type", dest="type_option", choices=TYPES_OF_CHANGE
+    )
+    parser.add_argument("-m", "--message", dest="message_option")
+
+
+def add_task_selector(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("selector", nargs="?", help="Task line number or exact text")
+    parser.add_argument(
+        "--selector",
+        dest="selector_option",
+        help="Task line number or exact text (omit both to pick a task)",
+    )
+
+
 def add_dry_run_argument(parser: argparse.ArgumentParser) -> None:
     """Adds the shared dry-run option to a parser."""
 
@@ -76,8 +95,14 @@ examples:
 """,
     )
     parser.add_argument("--config", default=None, help="Configuration file")
-    parser.add_argument(
+    components = parser.add_mutually_exclusive_group()
+    components.add_argument(
         "--component", default="default", help="Name of the component to update"
+    )
+    components.add_argument(
+        "--choose-component",
+        action="store_true",
+        help="Pick a configured component in the terminal",
     )
     parser.add_argument(
         "-f",
@@ -508,20 +533,19 @@ examples:
     tasks_list_parser.set_defaults(handler=commands.command_tasks)
 
     tasks_add_parser = tasks_subparsers.add_parser("add", help="Add a task")
-    tasks_add_parser.add_argument("change_type", choices=TYPES_OF_CHANGE)
-    tasks_add_parser.add_argument("message")
+    add_entry_arguments(tasks_add_parser)
     tasks_add_parser.add_argument("--tasks-file", default=None, help="Task file path")
     tasks_add_parser.set_defaults(handler=commands.command_tasks)
 
     tasks_check_parser = tasks_subparsers.add_parser("check", help="Mark a task done")
-    tasks_check_parser.add_argument("selector", help="Task line number or exact text")
+    add_task_selector(tasks_check_parser)
     tasks_check_parser.add_argument("--tasks-file", default=None, help="Task file path")
     tasks_check_parser.set_defaults(handler=commands.command_tasks)
 
     tasks_uncheck_parser = tasks_subparsers.add_parser(
         "uncheck", help="Mark a task not done"
     )
-    tasks_uncheck_parser.add_argument("selector", help="Task line number or exact text")
+    add_task_selector(tasks_uncheck_parser)
     tasks_uncheck_parser.add_argument(
         "--tasks-file", default=None, help="Task file path"
     )
@@ -630,8 +654,7 @@ examples:
     fragments_add_parser = fragments_subparsers.add_parser(
         "add", help="Create or update a fragment"
     )
-    fragments_add_parser.add_argument("change_type", choices=TYPES_OF_CHANGE)
-    fragments_add_parser.add_argument("message")
+    add_entry_arguments(fragments_add_parser)
     fragments_add_parser.add_argument("--slug", default=None, help="Fragment slug")
     fragments_add_parser.add_argument(
         "--fragment-dir", default=None, help="Fragment directory"
@@ -1155,17 +1178,17 @@ examples:
   changelogmanager backfill --source local --strategy merge --no-missing-only
 """,
     )
+    from changelogmanager.cli.prompts import BACKFILL_SOURCES
+
+    backfill_parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Choose missing source and range options, then preview without writing",
+    )
     backfill_parser.add_argument(
         "--source",
-        choices=[
-            "tags",
-            "commits",
-            "local",
-            "github-releases",
-            "github-prs",
-            "pypi",
-            "all",
-        ],
+        action=ExplicitStore,
+        choices=BACKFILL_SOURCES,
         default="local",
         help=(
             "Source or source set to import from. "
