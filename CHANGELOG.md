@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add stable IDs to existing tickets with `tasks migrate-ids`. The old IDs keep working.
 - Confirm an upload with `release-verify --publication-receipt`, which compares your files with the hashes on PyPI and saves a receipt. The release workflow now does this after publishing.
 - In KATL, archive and reopen tickets, see their history, and group or filter the board by priority.
+- Python 3.15 support.
 
 ### Changed
 - `workspace scan` reuses tickets that have not changed. Run one scan after upgrading to build the new index.
