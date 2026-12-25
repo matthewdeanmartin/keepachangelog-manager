@@ -11,6 +11,7 @@ import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { RepoService } from '../core/repo.service';
 import { TASK_STATUSES, TaskFragment } from '../core/models';
+import { priorityOf, priorities, inScope } from '../core/ticket-lifecycle';
 import { statusGlyph } from '../core/emoji';
 import {
   BoardFilter,
@@ -74,15 +75,44 @@ interface Column {
           <option [value]="c">{{ c }}</option>
         }
       </select>
+      <select
+        aria-label="Ticket lifecycle"
+        #life
+        [value]="scope()"
+        (change)="scope.set(life.value)"
+      >
+        <option value="current">Current tickets</option>
+        <option value="open">Open</option>
+        <option value="closed">Closed</option>
+        <option value="archived">Archived</option>
+        <option value="all">Include archived</option>
+      </select>
+      <select
+        aria-label="Priority"
+        #rankFilter
+        [value]="priority()"
+        (change)="priority.set(rankFilter.value)"
+      >
+        <option value="">All priorities</option>
+        @for (rank of ranks; track rank) {
+          <option [value]="rank">{{ rank }}</option>
+        }
+      </select>
       <span class="spacer"></span>
       <div class="seg">
         <button [class.on]="view() === 'status'" (click)="view.set('status')">By status</button>
+        <button [class.on]="view() === 'priority'" (click)="view.set('priority')">
+          By priority
+        </button>
         <button [class.on]="view() === 'milestone'" (click)="view.set('milestone')">
           By milestone
         </button>
       </div>
     </div>
 
+    @if (!visible().length) {
+      <p role="status">No tickets match these filters.</p>
+    }
     @if (view() === 'status') {
       <div class="board">
         @for (col of columns(); track col.status) {
@@ -303,7 +333,7 @@ export class BoardComponent {
   readonly backendId = this.repo.backendId;
   readonly readOnly = this.repo.readOnly;
   readonly filter = signal<BoardFilter>({ ...EMPTY_FILTER });
-  readonly view = signal<'status' | 'milestone'>('status');
+  readonly view = signal<'status' | 'milestone' | 'priority'>('status');
   readonly dragging = signal<TaskFragment | null>(null);
   readonly dragOver = signal<string>('');
   readonly quickAddFor = signal<string>('');
@@ -318,7 +348,14 @@ export class BoardComponent {
     });
   }
 
-  private visible = computed(() => filterTasks(this.repo.tasks(), this.filter()));
+  readonly scope = signal('current');
+  readonly priority = signal('');
+  readonly ranks = priorities;
+  visible = computed(() =>
+    filterTasks(this.repo.tasks(), this.filter()).filter(
+      (t) => inScope(t, this.scope()) && (!this.priority() || priorityOf(t) === this.priority()),
+    ),
+  );
   assignees = computed(() => distinctAssignees(this.repo.tasks()));
   categories = computed(() => distinctCategories(this.repo.tasks()));
 
@@ -330,14 +367,27 @@ export class BoardComponent {
     }));
   });
 
-  milestones = computed(() => groupByMilestone(this.visible()));
+  milestones = computed(() => {
+    const tickets = this.visible();
+    if (this.view() !== 'priority') return groupByMilestone(tickets);
+    return [...new Set([...priorities, ...tickets.map(priorityOf)])].map((rank) => ({
+      milestone: rank,
+      tasks: tickets
+        .filter((t) => priorityOf(t) === rank)
+        .sort((a, b) =>
+          (a.custom['Created'] || '9999').localeCompare(b.custom['Created'] || '9999'),
+        ),
+    }));
+  });
 
   patchFilter(partial: Partial<BoardFilter>): void {
     this.filter.set({ ...this.filter(), ...partial });
   }
 
   open(t: TaskFragment): void {
-    this.router.navigate(['/ticket', t.taskId], { queryParams: { project: t.project } });
+    this.router.navigate(['/ticket', t.custom['KATL-ID'] || t.taskId], {
+      queryParams: { project: t.project },
+    });
   }
 
   newTask(): void {
@@ -355,7 +405,7 @@ export class BoardComponent {
     const card = this.dragging();
     this.dragOver.set('');
     this.dragging.set(null);
-    if (card) this.repo.setTaskStatus(card.taskId, status);
+    if (card && !card.custom['KATL-Archived']) this.repo.setTaskStatus(card.taskId, status);
   }
 
   // --- quick add ---
@@ -384,7 +434,7 @@ export class BoardComponent {
       status,
       labels: [],
       assignees: [],
-      custom: {},
+      custom: { 'KATL-ID': crypto.randomUUID() },
       body: '## Summary\n\n',
       lint: [],
     });

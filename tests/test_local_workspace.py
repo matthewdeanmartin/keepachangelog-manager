@@ -41,6 +41,26 @@ def test_disposable_index(tmp_path, capsys):
     assert first.read_bytes() == second.read_bytes()
 
 
+def test_registered_roots_are_separate_from_cache(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "settings/roots.json"
+    monkeypatch.setattr(workspace, "registry_path", lambda: config)
+    (tmp_path / "repo/.git").mkdir(parents=True)
+    source = ticket(tmp_path / "repo/tickets")
+    ticket(tmp_path / "repo/private/tickets")
+    args = ["--json", "workspace", "--cache-dir", "cache"]
+    assert cli.main([*args, "add", str(tmp_path / "repo")]) == 0
+    capsys.readouterr()
+    assert cli.main([*args, "scan", "--exclude", str(tmp_path / "repo/private")]) == 0
+    assert json.loads(capsys.readouterr().out)["count"] == 1
+    workspace.cache_path("cache").unlink()
+    assert cli.main([*args, "scan"]) == 0
+    assert json.loads(capsys.readouterr().out)["count"] == 2
+    assert cli.main([*args, "remove", str(tmp_path / "repo")]) == 0
+    assert not workspace.registered()
+    assert source.is_file()
+    assert cli.main([*args, "scan"]) == 1
+
+
 def test_rescan_prunes_removed_files_and_rolls_back_bad_root(tmp_path):
     (tmp_path / ".git").mkdir()
     path = ticket(tmp_path / "tickets")

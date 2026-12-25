@@ -9,6 +9,7 @@ not bump past it.
 |---|---|---|
 | Prepare Release | Nothing merged, no tag | Fix `main` and run it again. It reuses the version and branch. |
 | Create Draft Release | Bump merged, no tag | Fix `main`; the next push drafts the same version. |
+| Release, confirm job only | Upload completed, evidence missing | Inspect PyPI file hashes and re-run **only the failed confirmation job**. Never roll back or upload again to repair a receipt. |
 | Release, temporary problem (PyPI, network) | Tagged | **Re-run failed jobs**. Built files are kept for 30 days. |
 | Release, code or workflow problem | Tagged | Fix `main`, then use `--retry` below. |
 | Release, after some files were uploaded | Tagged, on PyPI | **Re-run failed jobs** to send the rest. If that cannot work, release a new version: PyPI never accepts a changed file. |

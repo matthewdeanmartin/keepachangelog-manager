@@ -16,6 +16,7 @@ TASK_FILE_CANDIDATES = ("TASKS.md", ".changelogmanager/TASKS.md")
 DONE_RE = re.compile(r"\s*<!--\s*done:\s*(\d{4}-\d{2}-\d{2})\s*-->\s*$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 TASK_RE = re.compile(r"^(\s*)-\s+\[([ xX])\]\s+(.*?)\s*$")
+NO_NOTE = "<!-- no-release-note -->"
 FRAGMENT_RE = re.compile(r"\s*<!-- task-fragment: ([0-9a-f]+) -->")
 PROMOTED_RE = re.compile(r"^<!-- task-promoted: ([0-9a-f]+) -->$", re.MULTILINE)
 
@@ -30,6 +31,7 @@ class TaskItem:
     line: int
     raw_line: str
     fragment_key: str | None = None
+    exempt: bool = False
 
 
 # Everyday spellings that dropping a trailing "s" cannot reach.
@@ -102,6 +104,8 @@ def parse_task_file(path: Path) -> list[TaskItem]:
         if not task_match:
             continue
         value = task_match.group(3)
+        exempt = NO_NOTE in value
+        value = value.replace(NO_NOTE, "").rstrip()
         fragment = FRAGMENT_RE.search(value)
         text, done_date = strip_done_metadata(FRAGMENT_RE.sub("", value))
         tasks.append(
@@ -114,6 +118,7 @@ def parse_task_file(path: Path) -> list[TaskItem]:
                 line=line_number,
                 raw_line=raw_line,
                 fragment_key=fragment.group(1) if fragment else None,
+                exempt=exempt,
             )
         )
     return tasks
@@ -192,6 +197,8 @@ def set_task_checked(
         suffix = f" <!-- done: {date.today().isoformat()} -->"
     if task.fragment_key:
         suffix += f" <!-- task-fragment: {task.fragment_key} -->"
+    if task.exempt:
+        suffix += f" {NO_NOTE}"
     lines[line_index] = f"{task_match.group(1)}- [{marker}] {text}{suffix}"
     path.write_text("\n".join(lines).rstrip() + "\n", encoding="UTF-8")
     return parse_task_file(path)[
@@ -227,6 +234,7 @@ def completed_entries(tasks: list[TaskItem]) -> list[tuple[str, str, int]]:
         (task.change_type, task.text, task.line)
         for task in tasks
         if task.checked
+        and not task.exempt
         and task.change_type is not None
         and task.text
         and task.fragment_key not in consumed.get(task.source_file, set())

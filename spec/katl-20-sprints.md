@@ -38,3 +38,48 @@ This sequence starts after the original KATL Co prototypes. Each row defines a t
 ## Test discipline
 
 Exercise GitHub flows with mocks and synthetic repositories. Keep tests out of the real changelog and live GitHub projects. For each sprint record implemented behavior, remaining limitations and regression coverage. A sprint is complete only after its exit test passes.
+
+## Implementation checkpoint
+
+* 01–02 have Co API, SQLite and mocked GitHub regression tests. Deployment and reconciliation of older pending PRs remain operational work.
+* 03–05 have project-qualified lookups, local scan/search and separate internal/public previews. Browser coverage is currently service and parser tests. The CLI dry run still resolves existing changelog duplicates.
+* 06 has UUID creation in the free CLI and web app, legacy migration, duplicate detection and promotion continuity in `tests/test_ticket_identity.py`. Co still addresses its API by project and task name.
+* 07–08 have per-note links, exemptions and collection manifests in `tests/test_note_links.py`, browser readiness tests and backend scan tests. Evidence is scoped to the selected fragment directory. No release publication status is inferred.
+* 10 has a root registry outside the cache, scan exclusions and diagnostics in `tests/test_local_workspace.py`. Exclusions apply to a single scan.
+* 11 has shared component ticket routing, explicit path overrides and checks for ambiguous sources and assembly outputs. `tests/test_workspace_sources.py` covers a mixed repository accessed from outside the checkout.
+* 12 records the checkout path, branch or detached HEAD, and UTC scan time. The worktree test uses two working directories and a reciprocal Git worktree pointer. Accepted GitHub history and local draft differences are still unverified offline.
+* 13 has incremental parsing, stale row removal, bounded concurrent reads, explicit full refresh, invalid-source diagnostics and a scale exercise. The scan still enumerates each source tree, so very large non-ticket subtrees can dominate a refresh.
+* 09 has a post-upload PyPI hash check and downloadable per-version evidence. Tests cover missing files, a retry, a removed note and conflicting evidence. Live Actions confirmation awaits the next release. Long-term retention requires saving the artifact.
+* 14 has a read-only, reusable local browser over the v4 cache. Tests cover registered roots, removal and server reuse. Run a scan and refresh to pick up changes.
+* 15 supports named filters shared by the browser and CLI, persisted outside SQLite per cache directory. Repository scope identifies the project. Target release uses the existing Milestone field. Publication evidence remains separate. Tests cover rebuilds, missing targets, duplicate names and stale deletion.
+* 16 adds opt-in local editing with a reviewed diff, scoped checkout targets, content and branch checks, and single-ticket index updates. Run a scan to populate v5. Existing saved views carry over.
+* 17 adds a paginated priority board with UTC age, keyboard editing, lifecycle filters and explicit empty and error states. A local browser smoke test covered keyboard edits and mobile layout.
+* 18 adds in-place archive, reopen and ticket lifecycle history. Tests in `tests/test_workspace_editor.py` cover promotion, release, archive, rebuild, reopen and re-close without a duplicate entry. Keep promotion markers and collection receipts.
+* 19 has an opt-in Co SQLite authority pilot. See `katl_co/server/tests/test_authority.py` for restore, selective mocked GitHub exports, revision conflicts and proposal withdrawal. Admin controls are API-only. No live project was activated.
+* 20 passed the offline workspace release gate with adjacent standalone and monorepo projects. See `tests/test_workspace_release_gate.py` for discovery, reviewed writes, UUID linking, collection, release, verification and cache replacement. The older cache fixture tests preservation and rollback reads. Co separately tests a populated schema 5 upgrade, rollback from backup and failed migration. Publication verification uses mocked package-index responses. Live deployment and GitHub Actions confirmation remain operational checks.
+* The Angular board now shares priority, archive and history metadata with the local browser. Angular does not own the SQLite index or the local diff editor.
+* Keep agent work and multi-user expansion deferred. Evaluate history growth, operator recovery and the cost of warm scans on real checkouts before expanding the pilot. The offline gate covers a single developer and synthetic workspaces.
+
+### Sprint 20 measurements
+
+On Windows on 2026-12-24 the v5 index took 82.243 s to parse 50,000 tickets
+across 250 repositories. An unchanged scan reused all files in 6.532 s.
+A one-ticket edit parsed one file and reused 49,999 in 5.666 s. Search
+returned 250 hits in 0.204 s. The database occupied 58.2 MB. These are
+single local observations during development. The larger v5 index and
+slower warm pass warrant profiling. Neither run establishes a steady-state
+latency or a supported upper bound.
+
+### Earlier local scale exercise
+
+Run `uv run python -X utf8 scripts/benchmark_workspace.py` from the checkout.
+The script creates and removes a temporary fixture with 250 synthetic Git
+directories and 200 short Markdown tickets per directory. It checks the
+result count and parse count on every pass. It does not fetch remote data.
+
+On Windows on 2026-12-24 the first scan parsed 50,000 files in 139.022 s.
+The unchanged scan reused all 50,000 in 2.085 s. After one edit it parsed one
+file and reused 49,999 in 2.211 s. Search returned 250 hits in 0.140 s from
+a 44.4 MB database. These are in-process wall times under concurrent local
+load, excluding fixture setup, CLI startup, terminal printing and cleanup.
+Real repositories will have different directory counts and ticket sizes.

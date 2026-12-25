@@ -51,6 +51,23 @@ const KATL_PREF_KEY = 'katl.workspace.katl-server.pref.v1';
     </section>
 
     @if (fsSupported) {
+      <section class="card">
+        <h2>Local multi-repository explorer</h2>
+        <p>
+          Search registered checkouts, save views and review Markdown diffs in a separate local tab.
+          Run these commands in your terminal with KACL-M installed.
+        </p>
+        <pre>
+kaclm workspace add "path-to-your-repos"
+kaclm workspace scan
+kaclm workspace ui --edit</pre>
+        <p>
+          The last command opens the explorer. Omit <code>--edit</code> for read-only access. Keep
+          its private URL in the local browser.
+        </p>
+        <button (click)="copyLaunch()">Copy launch command</button>
+        <span role="status">{{ copyStatus() }}</span>
+      </section>
       <section class="card" [class.active]="repo.backendId() === 'filesystem'">
         <h2>
           Local folder
@@ -385,6 +402,15 @@ const KATL_PREF_KEY = 'katl.workspace.katl-server.pref.v1';
 export class WorkspaceComponent {
   repo = inject(RepoService);
   isLite = inject(SiteModeService).isLite;
+  readonly copyStatus = signal('');
+  async copyLaunch() {
+    try {
+      await navigator.clipboard.writeText('kaclm workspace ui --edit');
+      this.copyStatus.set(' Copied');
+    } catch {
+      this.copyStatus.set(' Copy the last command above.');
+    }
+  }
   private router = inject(Router);
 
   token = '';

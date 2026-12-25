@@ -158,7 +158,12 @@ export class ChangelogComponent {
   glyph = (key: string) => emojiGlyph(lookupCategory(key)?.emoji);
 
   add(): void {
-    this.repo.saveChangelogFragment(this.slug, this.type, this.text.trim());
+    try {
+      this.repo.saveChangelogFragment(this.slug, this.type, this.text.trim());
+    } catch (error) {
+      alert((error as Error).message);
+      return;
+    }
     this.slug = '';
     this.text = '';
   }

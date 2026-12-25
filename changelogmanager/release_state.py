@@ -120,6 +120,7 @@ class Verification:
     version: str
     checked: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    commit: str = ""
 
     def compare(self, label: str, found: str, scheme: str = "pep440") -> None:
         self.checked.append(f"{label}: {found}")
@@ -160,6 +161,7 @@ def verify_release(
                 f"This checkout ({head[:12]}) is not the tagged commit ({target[:12]})"
             )
         else:
+            result.commit = head
             result.checked.append(f"tag {tag}: {head[:12]}")
 
     for path in project_files(scope):

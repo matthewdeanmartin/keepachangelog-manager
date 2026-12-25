@@ -45,6 +45,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -63,6 +65,10 @@ jobs:
 
       - name: Sync dependencies
         run: uv sync --frozen
+
+      - name: Identify build checkout
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: uv build --no-sources
@@ -107,3 +113,55 @@ jobs:
           verbose: 'true'
           # A re-run after a partial upload sends only the missing files.
           skip-existing: 'true'
+
+  confirm:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Require the original build commit
+        env:
+          EXPECTED: ${{ needs.build.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED"
+
+      - uses: actions/setup-python@v7.1.0
+        with: { python-version: '3.14' }
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+
+      - run: uv sync --frozen
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: packages
+          path: dist/
+
+      - name: Confirm distribution hashes on PyPI
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            if uv run --frozen kaclm release-verify --tag "$TAG" --dist dist \
+              --publication-receipt "$RUNNER_TEMP/publication.json"; then
+              exit 0
+            fi
+          done
+          exit 1
+
+      - name: Save publication evidence
+        id: output_publication
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: publication-receipt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.json
+          if-no-files-found: error
+          retention-days: 30

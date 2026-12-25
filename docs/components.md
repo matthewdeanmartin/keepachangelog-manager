@@ -22,6 +22,7 @@ scheme = "semver"
 name = "core"
 changelog = "core/CHANGELOG.md"
 tasks_file = "core/TASKS.md"
+tickets_directory = "core/tickets"
 fragment_directory = "core/changelog.d"
 match = ["core/**", "shared/**"]
 version_files = ["core/pyproject.toml", "core/__about__.py"]
@@ -31,6 +32,7 @@ tag_template = "core-v{version}"
 name = "plugin"
 changelog = "plugin/CHANGELOG.md"
 tasks_file = "plugin/TASKS.md"
+tickets_directory = "plugin/issues"
 fragment_directory = "plugin/changelog.d"
 match = ["plugin/**", "shared/**"]
 version_files = ["plugin/pyproject.toml", "plugin/__about__.py"]
@@ -145,6 +147,25 @@ For local historical backfill, `--since` and `--until` can be component tags or
 bare versions. Unreleased backfill uses `--since` as a Git ref. Git operations for
 imports and backfill run from the configuration directory, so an explicit config
 works from another working directory.
+
+## Route ticket files
+
+`kaclm --component plugin tasks new "Handle timeouts"` creates a ticket
+in `plugin/issues`. Use `kaclm --component plugin tasks assemble` to
+generate `plugin/TASKS.md`. Inspect the effective paths with
+`kaclm components show plugin` before migrating existing files.
+
+The ticket commands use `--tickets-dir`, then the selected component's
+`tickets_directory`, then `[tasks].tickets_directory`. Discovery checks
+`tickets` and `.changelogmanager/tickets` in the configuration directory.
+Relative command-line overrides use the current directory.
+
+If several components use the same ticket directory, give each its own
+path or explicitly select the shared source with `--tickets-dir`. Assembly
+also requires `--tasks-file` when components share a checklist destination.
+The local workspace still indexes shared tickets once, with no component
+assigned. The [local workspace](katl.md) reads these settings from the
+checkout root on every scan.
 
 ## Stage and collect fragments
 

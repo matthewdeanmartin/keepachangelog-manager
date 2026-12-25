@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ticket explorer · KATL</title>
+    <link rel="stylesheet" href="./app.css" />
+    <script src="./app.js" type="module"></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="35" height="35" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="#dcf79c" />
+          <path
+            d="M10 12h20M10 20h10M10 28h6M22 26l3 3 6-8"
+            fill="none"
+            stroke="#183f32"
+            stroke-width="3"
+            stroke-linecap="round"
+          /></svg
+        >KATL
+      </div>
+      <p class="caption">Workspace</p>
+      <nav aria-label="Ticket status" id="statuses"></nav>
+      <p class="caption">Repositories</p>
+      <nav aria-label="Repository" id="repos"></nav>
+      <div class="local"><span>●</span> Local index · Read only</div>
+    </aside>
+    <main>
+      <div id="demo-banner" hidden>
+        <strong>Explorer demo</strong>
+        <span>Sample tickets · Preview edits without saving</span>
+        <a href="../">← Homepage</a>
+      </div>
+      <header>
+        <div>
+          <div class="eyebrow" id="location">All repositories</div>
+          <h1 id="heading">All tickets</h1>
+        </div>
+        <button
+          type="button"
+          id="refresh"
+          title="Reload the latest local index"
+        >
+          ↻ &nbsp; Refresh
+        </button>
+      </header>
+      <div class="views">
+        <div class="switch">
+          <button id="list" aria-pressed="true">List</button
+          ><button id="board" aria-pressed="false">Board</button>
+        </div>
+        <button hidden id="new" class="primary">+ New ticket</button>
+        <select id="views" aria-label="Saved views">
+          <option value="">Saved views</option>
+        </select>
+        <button id="save">Save view</button>
+        <button id="forget" hidden>Delete view</button>
+      </div>
+      <form id="name-view" hidden>
+        <input
+          aria-label="View name"
+          placeholder="View name"
+          maxlength="80"
+          required
+          id="view-name"
+        />
+        <button type="submit">Save</button>
+        <button type="button" id="cancel">Cancel</button>
+      </form>
+      <div class="filters">
+        <label class="search"
+          ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" />
+            <path d="m15 15 6 6" /></svg
+          ><input
+            type="search"
+            id="q"
+            placeholder="Search titles, IDs, labels and descriptions"
+            aria-label="Search tickets"
+          /><kbd>/</kbd></label
+        >
+        <select id="component" aria-label="Component"></select>
+        <select id="branch" aria-label="Branch"></select>
+        <select id="category" aria-label="Category"></select>
+        <select id="release" aria-label="Target release"></select>
+        <select id="priority" aria-label="Priority"></select>
+        <select id="scope" aria-label="Ticket lifecycle">
+          <option value="">Current tickets</option>
+          <option value="open">Open</option>
+          <option value="closed">Closed</option>
+          <option value="archived">Archived</option>
+          <option value="all">All including archived</option>
+        </select>
+        <button id="reset">Clear</button>
+      </div>
+      <div class="summary">
+        <strong id="count" role="status">Loading tickets…</strong
+        ><span id="stamp"></span>
+      </div>
+      <div id="error" role="alert"></div>
+      <section aria-label="Results">
+        <div hidden id="lanes"></div>
+        <table id="table">
+          <thead>
+            <tr>
+              <th>Ticket</th>
+              <th>Repository</th>
+              <th>Category / Target</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" hidden>
+          <h2>No matching tickets</h2>
+          <p>
+            Clear the filters or run <code>kaclm workspace scan</code> and
+            refresh.
+          </p>
+        </div>
+      </section>
+      <footer>
+        <span
+          >Working-copy snapshot · Run <code>kaclm workspace scan</code> after
+          local edits.</span
+        >
+        <div>
+          <button id="prev" disabled>← Previous</button
+          ><button id="next" disabled>Next →</button>
+        </div>
+      </footer>
+    </main>
+    <dialog aria-labelledby="title">
+      <form method="dialog"><button aria-label="Close ticket">×</button></form>
+      <div id="number"></div>
+      <h2 id="title"></h2>
+      <dl id="fields"></dl>
+      <pre id="body"></pre>
+      <div class="actions">
+        <button hidden id="edit" class="primary" aria-keyshortcuts="e">
+          Edit ticket
+        </button>
+        <button hidden id="archive">Archive</button>
+        <button hidden id="reopen">Reopen</button>
+      </div>
+      <button id="copy">Copy ticket path</button>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editor-title">
+      <form method="dialog"><button aria-label="Cancel edit">×</button></form>
+      <div class="eyebrow">Local checkout</div>
+      <h2 id="editor-title">Edit ticket</h2>
+      <div id="create-fields">
+        <label>Ticket folder<select id="target"></select></label>
+        <label>Title<input id="summary" maxlength="250" /></label>
+        <button id="start" class="primary">Create draft</button>
+      </div>
+      <div id="draft" hidden>
+        <p id="destination"></p>
+        <div id="changes">
+          <label
+            >Markdown<textarea
+              id="source"
+              rows="14"
+              spellcheck="false"
+            ></textarea>
+          </label>
+          <div class="actions">
+            <label>Status<select id="set-status"></select></label>
+            <label>Priority<select id="set-priority"></select></label>
+          </div>
+        </div>
+        <button id="preview" aria-keyshortcuts="Control+Enter">
+          Review diff
+        </button>
+        <div id="review" hidden>
+          <h3>Changes to save</h3>
+          <pre id="diff"></pre>
+          <p>
+            Only the local file will change. Review and publish with Git
+            separately.
+          </p>
+          <button id="write" class="primary">Save to checkout</button>
+        </div>
+      </div>
+      <div id="edit-error" role="alert"></div>
+    </dialog>
+  </body>
+</html>

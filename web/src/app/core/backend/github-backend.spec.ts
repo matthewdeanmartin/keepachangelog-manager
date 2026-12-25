@@ -66,7 +66,9 @@ describe('GitHubBackend.scan', () => {
         tree: [
           { path: 'tickets/0001-a.md', type: 'blob', sha: 'original' },
           { path: 'changelog.d/x.added.md', type: 'blob', sha: 'original' },
+          { path: 'changelog.d/x.added.katl.json', type: 'blob', sha: 'original' },
           { path: 'README.md', type: 'blob', sha: 'original' },
+          { path: 'changelog.d/archive/2026-01-01/old.fixed.md', type: 'blob', sha: 'old' },
           { path: 'src/main.ts', type: 'blob', sha: 'original' },
         ],
       }),
@@ -75,6 +77,7 @@ describe('GitHubBackend.scan', () => {
     const backend = new GitHubBackend(new GitHubClient({ token: 't', fetchImpl }), config);
     const files = await backend.scan();
     expect(files.map((f) => f.path).sort()).toEqual([
+      'changelog.d/x.added.katl.json',
       'changelog.d/x.added.md',
       'tickets/0001-a.md',
     ]);

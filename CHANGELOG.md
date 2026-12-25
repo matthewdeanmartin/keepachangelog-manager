@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- Browse tickets from all your repositories in a local web page with `workspace ui`: search, saved filters and a priority board. It is read-only unless you start it with `--edit`, which shows a diff before each write.
+- Register folders once with `workspace add`, then run `workspace scan` without paths. Skip folders with `--exclude`, and force a fresh parse with `--full`.
+- Filter `workspace search` by component, branch, repository, priority, category, target release or lifecycle, and keep a search with `--save NAME`.
+- Give each component its own `tickets_directory`, so a monorepo can route tickets and checklists per package.
+- Link release notes to tickets with `fragments link`, or record why a note has none with `--standalone`. `fragments manifest` lists pending and released links.
+- Add stable IDs to existing tickets with `tasks migrate-ids`. The old IDs keep working.
+- Confirm an upload with `release-verify --publication-receipt`, which compares your files with the hashes on PyPI and saves a receipt. The release workflow now does this after publishing.
+- In KATL, archive and reopen tickets, see their history, and group or filter the board by priority.
+
+### Changed
+- `workspace scan` reuses tickets that have not changed. Run one scan after upgrading to build the new index.
+
 ## [6.13.0] - 2026-12-24
 ### Added
 - Pick a component with `--choose-component`, select tasks to check or reopen, and fill in missing fields for `tasks add` and `fragments add` interactively. Existing positional arguments and new named options support scripts.

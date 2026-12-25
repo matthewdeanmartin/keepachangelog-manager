@@ -1,3 +1,4 @@
+import { lifecycle } from './ticket-lifecycle';
 import { Injectable, computed, signal } from '@angular/core';
 import { ChangelogFragment, TaskFragment } from './models';
 import {
@@ -9,12 +10,13 @@ import {
   renderTaskFragment,
   slugify,
 } from './fragment-parser';
+import { readLinks, linkPath, ticketLink } from './note-links';
 import { RawFile } from './fixtures';
 import { FileChange, RepoBackend, SaveResult, WorkspaceIdentity } from './backend/repo-backend';
 import { LocalStorageBackend } from './backend/local-storage-backend';
 
-const TICKET_RE = /^tickets\//;
-const FRAGMENT_RE = /^changelog\.d\//;
+const TICKET_RE = /^tickets\/(?!readme|_)[^/]+\.md$/i;
+const FRAGMENT_RE = /^changelog\.d\/[^/]+\.md$/;
 
 /**
  * The in-browser workspace. Holds raw tickets/*.md and changelog.d/*.md files,
@@ -51,9 +53,13 @@ export class RepoService {
       .sort((a, b) => a.taskId.localeCompare(b.taskId)),
   );
 
+  readonly noteLinks = computed(() => readLinks(this.files()));
   readonly changelogFragments = computed<ChangelogFragment[]>(() =>
     this.files()
-      .filter((f) => FRAGMENT_RE.test(f.path))
+      .filter(
+        (f) =>
+          FRAGMENT_RE.test(f.path) && this.noteLinks().links.get(f.path)?.state !== 'collected',
+      )
       .map((f) => parseChangelogFragment(f.content, f.path))
       .sort((a, b) => a.slug.localeCompare(b.slug)),
   );
@@ -131,14 +137,19 @@ export class RepoService {
   }
 
   getTask(taskId: string, project?: string): TaskFragment | undefined {
-    const matches = this.tasks().filter((t) => t.taskId === taskId && t.project === project);
+    const matches = this.tasks().filter(
+      (t) =>
+        t.project === project &&
+        [t.taskId, t.custom['KATL-ID'], t.custom['KATL-Alias']].includes(taskId),
+    );
     return matches.length === 1 ? matches[0] : undefined;
   }
 
   /** Persist a task fragment, creating or replacing its tickets/*.md file. */
   saveTask(fragment: TaskFragment): void {
     const path = fragment.path || `tickets/${fragment.taskId}.md`;
-    this.upsert(path, renderTaskFragment(fragment));
+    const before = this.tasks().find((t) => t.path === path && t.project === fragment.project);
+    this.upsert(path, renderTaskFragment(lifecycle(before, fragment)));
   }
 
   deleteTask(taskId: string): void {
@@ -165,11 +176,22 @@ export class RepoService {
     return `${padded}-${slug}`;
   }
 
-  saveChangelogFragment(slug: string, changeType: string, text: string): string {
+  saveChangelogFragment(
+    slug: string,
+    changeType: string,
+    text: string,
+    ticket?: TaskFragment,
+  ): string {
     if (!this.supportsFragments())
       throw new Error('Connect a folder or GitHub to write fragments.');
     const name = changelogFragmentFileName(slug, changeType);
     const path = `changelog.d/${name}`;
+    const link = this.noteLinks().links.get(path);
+    if (link?.state === 'collected') throw new Error('Already collected. Choose another slug.');
+    if (ticket && this.files().some((file) => file.path === path || file.path === linkPath(path))) {
+      throw new Error('This note already exists. Review the existing note in Changelog.');
+    }
+    const metadata = ticket?.custom['KATL-ID'] ? ticketLink(path, ticket) : undefined;
     const content = renderChangelogFragment({
       path,
       slug: fileStem(name),
@@ -178,10 +200,12 @@ export class RepoService {
       lint: [],
     });
     this.upsert(path, content);
+    if (metadata) this.upsert(linkPath(path), metadata);
     return path;
   }
 
   deleteChangelogFragment(path: string): void {
+    if (this.noteLinks().links.get(path)?.state === 'pending') this.remove(linkPath(path));
     this.remove(path);
   }
 

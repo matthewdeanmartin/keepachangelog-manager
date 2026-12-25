@@ -20,11 +20,15 @@ categories plus arbitrary custom fields.
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import changelogmanager.llvm_diagnostics as logging
 from changelogmanager.change_types import ALL_CATEGORIES
+from changelogmanager.file_updates import atomic_write_bytes, rollback_file_updates
 from changelogmanager.tasks import (
+    NO_NOTE,
     PROMOTED_RE,
     TaskItem,
     canonical_change_type,
@@ -85,6 +89,28 @@ class TaskFragment:
     body_md: str = ""
     source_file: Path | None = None
     lint: list[str] = field(default_factory=list)
+
+    @property
+    def identity(self) -> str:
+        """Persistent reference or legacy task id for unmigrated tickets."""
+        return self.custom.get("KATL-ID") or self.task_id
+
+    @property
+    def references(self) -> set[str]:
+        """Include the original name after a legacy ticket has been renamed."""
+        return {
+            self.identity,
+            self.task_id,
+            self.custom.get("KATL-Alias", self.task_id),
+        }
+
+    @property
+    def reopened(self) -> bool:
+        """A generated checkbox can be promoted without changing the source status."""
+        history = self.custom.get("KATL-History", "")
+        return self.status not in ("done", "wontfix") and any(
+            " reopen " in event for event in history.split(" | ")
+        )
 
     @property
     def checked(self) -> bool:
@@ -212,6 +238,12 @@ def parse_fragment_text(
                 saw_category = True
         else:
             # Unknown keys are preserved verbatim (casing + insertion order).
+            if lowered in {"katl-id", "katl-alias"}:
+                key = "KATL-ID" if lowered == "katl-id" else "KATL-Alias"
+                if key in fragment.custom:
+                    fragment.lint.append(f"duplicate {key} field")
+                if key == "KATL-ID" and not valid_identity(value):
+                    fragment.lint.append("invalid KATL-ID (expected canonical UUID)")
             fragment.custom[key] = value
 
     if not saw_category:
@@ -314,14 +346,77 @@ def render_fragment(fragment: TaskFragment) -> str:
     return rendered
 
 
+def valid_identity(value: str) -> bool:
+    """Use the same lowercase UUID representation as browser randomUUID()."""
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def identity_errors(fragments: list[TaskFragment]) -> list[str]:
+    """Check references before migration or assembly can collapse distinct work."""
+    errors: list[str] = []
+    seen: dict[str, str] = {}
+    for fragment in fragments:
+        where = str(fragment.source_file or fragment.task_id)
+        errors.extend(f"{where}: {msg}" for msg in fragment.lint if "KATL-" in msg)
+        for ref in sorted(fragment.references):
+            previous = seen.setdefault(ref.casefold(), where)
+            if previous != where:
+                errors.append(
+                    f"{where}: duplicate ticket reference {ref!r} also in {previous}"
+                )
+    return errors
+
+
+def migrate_ids(directory: Path, *, dry_run: bool) -> dict[str, str]:
+    """Insert identity metadata without reserializing legacy Markdown."""
+    fragments = read_fragments(directory)
+    errors = identity_errors(fragments)
+    if errors:
+        raise logging.Error(message="\n".join(errors))
+    changes: dict[Path, bytes] = {}
+    mappings = {}
+    for ticket in fragments:
+        if "KATL-ID" in ticket.custom:
+            continue
+        path = directory / f"{ticket.task_id}.md"
+        if (
+            path != ticket.source_file
+            or path.is_symlink()
+            or "KATL-Alias" in ticket.custom
+        ):
+            raise logging.Error(
+                message=f"Resolve ambiguous ticket path or alias before migration: {ticket.source_file}"
+            )
+        text = path.read_bytes().decode("utf-8")
+        heading = re.match(r"^# [^\r\n]+", text)
+        if not heading:
+            raise logging.Error(message=f"Missing ticket heading: {path}")
+        newline = "\r\n" if "\r\n" in text else "\n"
+        identity = str(uuid.uuid4())
+        mappings[ticket.task_id] = identity
+        metadata = f"{newline}{newline}- **KATL-ID:** {identity}{newline}- **KATL-Alias:** {ticket.task_id}"
+        changes[path] = (
+            text[: heading.end()] + metadata + text[heading.end() :]
+        ).encode("utf-8")
+    if not dry_run:
+        with rollback_file_updates(list(changes)):
+            for path, data in changes.items():
+                atomic_write_bytes(path, data)
+    return mappings
+
+
 def lint_fragments(fragments: list[TaskFragment]) -> list[str]:
     """Flatten per-fragment lint warnings into ``path: message`` lines."""
 
-    messages: list[str] = []
+    messages = identity_errors(fragments)
     for fragment in fragments:
         where = str(fragment.source_file or fragment.task_id)
         for warning in fragment.lint:
-            messages.append(f"{where}: {warning}")
+            if "KATL-" not in warning:
+                messages.append(f"{where}: {warning}")
     return messages
 
 
@@ -434,7 +529,14 @@ def render_tasks_md(
     fragments = [
         fragment
         for fragment in fragments
-        if fragment.task_id.encode("utf-8").hex() not in promoted
+        if fragment.reopened
+        or not any(
+            ref.encode("utf-8").hex() in promoted
+            for ref in (
+                fragment.identity,
+                fragment.custom.get("KATL-Alias", fragment.identity),
+            )
+        )
     ]
     grouped = _grouped(fragments)
     lines: list[str] = [ASSEMBLED_HEADER.rstrip("\n"), ""]
@@ -483,7 +585,9 @@ def _render_flat_item(fragment: TaskFragment) -> str:
     marker = "x" if fragment.checked else " "
     done = fragment.custom.get("Done") or fragment.custom.get("Done Date")
     suffix = f" <!-- done: {done} -->" if (fragment.checked and done) else ""
-    identity = fragment.task_id.encode("utf-8").hex()
+    if fragment.custom.get("No-Release-Note", "").strip():
+        suffix += f" {NO_NOTE}"
+    identity = fragment.identity.encode("utf-8").hex()
     return f"- [{marker}] {fragment.title}{suffix} <!-- task-fragment: {identity} -->"
 
 
@@ -519,6 +623,9 @@ def assemble_tasks_file(
     """
 
     fragments = read_fragments(tickets_dir)
+    errors = identity_errors(fragments)
+    if errors:
+        raise logging.Error(message="\n".join(errors))
     existing = (
         output_path.read_text(encoding="UTF-8") if output_path.is_file() else None
     )
@@ -542,7 +649,7 @@ def changelog_entries(
 
     entries: list[tuple[str, str]] = []
     for fragment in fragments:
-        if not fragment.checked:
+        if not fragment.checked or fragment.custom.get("No-Release-Note", "").strip():
             continue
         change_type = canonical_change_type(fragment.category)
         if change_type and ships_to_changelog(change_type):
@@ -577,7 +684,14 @@ def scaffold_fragment(
         title=summary.strip(),
         category=category.strip().lower(),
         status="proposed",
+        custom={"KATL-ID": str(uuid.uuid4())},
     )
     tickets_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_fragment(fragment), encoding="UTF-8")
+    try:
+        with path.open("x", encoding="utf-8") as stream:
+            stream.write(render_fragment(fragment))
+    except FileExistsError as exc:
+        raise logging.Error(
+            message=f"Ticket already exists: {path}. Retry creation."
+        ) from exc
     return path

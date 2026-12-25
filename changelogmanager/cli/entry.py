@@ -50,7 +50,11 @@ def main(  # pylint: disable=too-many-return-statements
             return run_gui(args)
 
         config_arg = args.config if isinstance(args.config, str) else None
-        resolved_config = resolve_config(config_arg)
+        # A workspace can span unrelated repositories. A broken ambient config
+        # must not prevent scanning other checkouts or querying a cached index.
+        resolved_config = (
+            None if args.command == "workspace" else resolve_config(config_arg)
+        )
         args.resolved_config_path = resolved_config
 
         # Apply config-backed flag defaults (flag > env > config > built-in default)

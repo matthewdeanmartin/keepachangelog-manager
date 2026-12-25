@@ -158,12 +158,67 @@ examples:
     scan = actions.add_parser(
         "scan", help="Replace the local index from Git checkout roots"
     )
-    scan.add_argument("roots", nargs="+", metavar="ROOT")
+    scan.add_argument(
+        "roots", nargs="*", metavar="ROOT", help="Defaults to registered roots"
+    )
+    scan.add_argument(
+        "--exclude",
+        action="append",
+        metavar="DIRECTORY",
+        help="Skip a directory tree for this scan (repeatable)",
+    )
+    scan.add_argument(
+        "--full",
+        action="store_true",
+        help="Reparse every ticket even when file metadata is unchanged",
+    )
+    ui = actions.add_parser(
+        "ui", help="Open the local ticket browser (read-only by default)"
+    )
+    ui.add_argument(
+        "--edit", action="store_true", help="Enable reviewed local ticket writes"
+    )
+    ui.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Print the private URL without opening a tab",
+    )
+    ui.add_argument(
+        "--port", type=int, default=8765, help="Loopback port (default 8765)"
+    )
+    actions.add_parser("list", help="List registered local roots")
+    for verb, description in (
+        ("add", "Register roots without scanning"),
+        ("remove", "Forget roots without deleting files"),
+    ):
+        registration = actions.add_parser(verb, help=description)
+        registration.add_argument("roots", nargs="+", metavar="ROOT")
     search = actions.add_parser(
         "search", help="Search the last scan without accessing GitHub"
     )
     search.add_argument("query", nargs="?", default="")
     search.add_argument("--status", help="Only return tickets with this status")
+    search.add_argument(
+        "--component", dest="ticket_component", help="Configured ticket component"
+    )
+    search.add_argument("--branch", help="Local branch at the last scan")
+    search.add_argument("--repo", help="Exact checkout path at the last scan")
+    search.add_argument(
+        "--scope",
+        choices=("open", "closed", "archived", "current", "all"),
+        help="Ticket lifecycle filter (default excludes archives)",
+    )
+    search.add_argument("--priority", help="Ticket priority")
+    search.add_argument("--category", help="Ticket category")
+    search.add_argument("--release", help="Exact target release (ticket milestone)")
+    named = search.add_mutually_exclusive_group()
+    named.add_argument(
+        "--save", metavar="NAME", help="Save these search filters locally"
+    )
+    named.add_argument("--view", metavar="NAME", help="Run a saved search")
+    actions.add_parser("views", help="List saved searches")
+    forget = actions.add_parser("forget-view", help="Delete a saved search")
+    forget.add_argument("name")
 
     create_parser = subparsers.add_parser(
         "create",
@@ -630,6 +685,12 @@ examples:
     tasks_fragments_subparsers = tasks_fragments_parser.add_subparsers(
         dest="tasks_fragments_command", required=True
     )
+    migrate = tasks_fragments_subparsers.add_parser(
+        "migrate-ids", help="Add stable UUIDs and retain legacy ticket aliases"
+    )
+    migrate.add_argument("--tickets-dir", default=None)
+    add_dry_run_argument(migrate)
+    migrate.set_defaults(handler=commands.command_tasks)
     tasks_fragments_lint_parser = tasks_fragments_subparsers.add_parser(
         "lint", help="Report fragment head problems without writing"
     )
@@ -676,6 +737,25 @@ examples:
         "--fragment-dir", default=None, help="Fragment directory"
     )
     fragments_add_parser.set_defaults(handler=commands.command_fragments)
+
+    link = fragments_subparsers.add_parser(
+        "link", help="Link a release note to KATL tickets or explain a standalone note"
+    )
+    link.add_argument("filename", help="Filename inside the fragment directory")
+    link.add_argument("--fragment-dir", default=None)
+    kind = link.add_mutually_exclusive_group(required=True)
+    kind.add_argument(
+        "--ticket", action="append", default=[], help="KATL-ID UUID (repeatable)"
+    )
+    kind.add_argument("--standalone", help="Reason this note has no ticket")
+    add_dry_run_argument(link)
+    link.set_defaults(handler=commands.command_fragments)
+
+    manifest = fragments_subparsers.add_parser(
+        "manifest", help="Report pending and collected release note links"
+    )
+    manifest.add_argument("--fragment-dir", default=None)
+    manifest.set_defaults(handler=commands.command_fragments)
 
     fragments_validate_parser = fragments_subparsers.add_parser(
         "validate", help="Validate fragment files"
@@ -1044,6 +1124,11 @@ examples:
         "--dist",
         default=None,
         help="Directory of built wheels and source distributions to check",
+    )
+    release_verify_parser.add_argument(
+        "--publication-receipt",
+        metavar="PATH",
+        help="Confirm --dist hashes on PyPI and save a release receipt (requires --tag and --dist)",
     )
     release_verify_parser.set_defaults(handler=commands.command_release_verify)
 

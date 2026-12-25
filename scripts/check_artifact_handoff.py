@@ -34,6 +34,8 @@ def check_workflow(path: Path) -> list[str]:
         (job_name, step)
         for job_name, step in steps
         if step.get("uses", "").startswith("actions/upload-artifact@")
+        # Explicit final downloads for users have no downstream workflow consumer.
+        and not step.get("id", "").startswith("output_")
     ]
     downloads = [
         (job_name, step)

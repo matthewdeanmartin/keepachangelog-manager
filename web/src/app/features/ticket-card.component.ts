@@ -1,6 +1,7 @@
 import { Component, inject, input, output } from '@angular/core';
 import { TaskFragment, lookupCategory } from '../core/models';
 import { RepoService } from '../core/repo.service';
+import { priorityOf, age } from '../core/ticket-lifecycle';
 import { emojiGlyph } from '../core/emoji';
 
 /** A single draggable ticket card, shared by the status and milestone views. */
@@ -11,7 +12,7 @@ import { emojiGlyph } from '../core/emoji';
       class="card"
       role="button"
       tabindex="0"
-      [draggable]="!readOnly()"
+      [draggable]="!readOnly() && !task().custom['KATL-Archived']"
       (click)="openTask.emit(task())"
       (keydown.enter)="openTask.emit(task())"
       (keydown.space)="openTask.emit(task()); $event.preventDefault()"
@@ -25,6 +26,12 @@ import { emojiGlyph } from '../core/emoji';
         }
       </div>
       <div class="title">{{ task().title }}</div>
+      <div class="meta">
+        {{ priority(task()) }} · {{ age(task()) }}
+        @if (task().custom['KATL-Archived']) {
+          · Archived
+        }
+      </div>
       <div class="meta">
         <span class="id">{{ task().taskId }}</span>
         @if (task().project) {
@@ -131,6 +138,8 @@ export class TicketCardComponent {
   openTask = output<TaskFragment>();
   dragStart = output<TaskFragment>();
 
+  priority = priorityOf;
+  age = age;
   catGlyph = (key: string) => emojiGlyph(lookupCategory(key)?.emoji);
   catTitle = (key: string) => lookupCategory(key)?.title ?? key;
   ships = (key: string) => lookupCategory(key)?.shipsToChangelog ?? false;

@@ -153,6 +153,19 @@ def validate_configuration(file_path: str, config: Mapping[str, Any]) -> None:
         raise logging.Error(
             file_path=file_path, message="Components must be an array of tables"
         )
+    tasks = config["project"].get("tasks", {})
+    if (
+        isinstance(tasks, Mapping)
+        and "tickets_directory" in tasks
+        and (
+            not isinstance(tasks["tickets_directory"], str)
+            or not tasks["tickets_directory"].strip()
+        )
+    ):
+        raise logging.Error(
+            file_path=file_path,
+            message="tasks.tickets_directory must be a nonempty path",
+        )
     changelogs: dict[Path, str] = {}
     names: set[str] = set()
     for component in components:
@@ -176,7 +189,7 @@ def validate_configuration(file_path: str, config: Mapping[str, Any]) -> None:
                 message=f"Changelog {component['changelog']!r} is owned by both {changelogs[path]!r} and {name!r}",
             )
         changelogs[path] = name
-        for key in ("tasks_file", "fragment_directory"):
+        for key in ("tasks_file", "fragment_directory", "tickets_directory"):
             if key in component and (
                 not isinstance(component[key], str) or not component[key].strip()
             ):

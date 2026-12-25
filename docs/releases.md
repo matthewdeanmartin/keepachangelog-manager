@@ -250,3 +250,32 @@ of a missing changelog fails; use `create` to initialize it.
 For repositories with multiple independently released packages, see
 [Component Workflows](components.md). Each component owns a separate changelog,
 release-tag namespace, and optional set of version files.
+
+## Confirm a PyPI publication
+
+The Release workflow runs a separate read-only confirmation job after upload.
+It checks out the tag, compares it with the build commit, downloads the
+original packages and retries verification briefly while PyPI updates.
+Download the `publication-receipt-<attempt>` artifact within 30 days and
+retain it with your release records. A missing receipt leaves publication
+unconfirmed. See [recovery](release-recovery.md) before retrying.
+
+For manual confirmation use the tagged checkout and the exact uploaded
+distributions. Supply every expected wheel and source archive in `dist/`.
+
+```sh
+kaclm release-verify --tag v1.0.0 --dist dist --publication-receipt publication.json
+```
+
+Ordinary release verification stays offline. The optional check requires a
+matching PyPI project, version and SHA-256 for each supplied distribution.
+It cannot detect files omitted from the local directory. An identical retry
+preserves the existing receipt. Conflicting evidence fails without replacement.
+
+A receipt includes the commit, component, artifact digests and matching note
+filenames, digests and ticket UUIDs. Restrict access accordingly. Matching
+requires a unique collected note and a unique released entry with the same
+category and text. Edits, removed entries and ambiguous duplicates can leave
+notes unmatched. Text matching cannot prove the underlying code survived a
+revert. Review the diff before tagging. Confirmation leaves ticket status,
+collection records and the public changelog unchanged.

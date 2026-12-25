@@ -1,3 +1,4 @@
+import { priorities, closed } from '../core/ticket-lifecycle';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -37,7 +38,15 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
               >read-only</span
             >
           } @else {
-            <button (click)="save()">Save</button>
+            @if (m.custom['KATL-Archived']) {
+              <button (click)="reopen(m)">Reopen</button>
+            } @else {
+              <button (click)="save()">Save</button>
+              @if (!isNew && closed(m.status)) {
+                <button class="ghost" (click)="archive()">Archive</button>
+                <button class="ghost" (click)="reopen(m)">Reopen</button>
+              }
+            }
             @if (!isNew) {
               <button class="danger" (click)="remove()">Delete</button>
               <button
@@ -81,7 +90,11 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
             </label>
             <label
               >Status
-              <select [ngModel]="m.status" (ngModelChange)="patch({ status: $event })">
+              <select
+                aria-label="Status"
+                [ngModel]="m.status"
+                (ngModelChange)="patch({ status: $event })"
+              >
                 @for (s of statuses; track s) {
                   <option [value]="s">{{ s }}</option>
                 }
@@ -89,6 +102,18 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
             </label>
           </div>
           <div class="row">
+            <label
+              >Priority
+              <select
+                aria-label="Priority"
+                [ngModel]="m.custom['Priority'] || 'normal'"
+                (ngModelChange)="patchCustom('Priority', $event)"
+              >
+                @for (rank of ranks; track rank) {
+                  <option [value]="rank">{{ rank }}</option>
+                }
+              </select>
+            </label>
             <label
               >Assignees
               <input
@@ -130,12 +155,23 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
                 <input [ngModel]="m.milestone" (ngModelChange)="patch({ milestone: $event })" />
               </label>
             </div>
+            <label
+              >Reason for omitting a public release note
+              <input
+                [ngModel]="m.custom['No-Release-Note']"
+                (ngModelChange)="patchCustom('No-Release-Note', $event)"
+              />
+            </label>
             @if (customKeys(m).length) {
               <h3>Custom fields</h3>
               @for (k of customKeys(m); track k) {
                 <label
                   >{{ k }}
-                  <input [ngModel]="m.custom[k]" (ngModelChange)="patchCustom(k, $event)" />
+                  <input
+                    [readonly]="k === 'KATL-ID' || k === 'KATL-Alias' || k === 'Created'"
+                    [ngModel]="m.custom[k]"
+                    (ngModelChange)="patchCustom(k, $event)"
+                  />
                 </label>
               }
             }
@@ -143,6 +179,14 @@ import { TICKET_TEMPLATES, templateById } from '../core/templates';
         </section>
 
         <section class="body">
+          @if (m.custom['KATL-History']) {
+            <details>
+              <summary>Ticket history</summary>
+              @for (entry of m.custom['KATL-History'].split(' | '); track $index) {
+                <p>{{ entry }}</p>
+              }
+            </details>
+          }
           @if (!advanced()) {
             <h2>Summary</h2>
             <textarea
@@ -423,7 +467,7 @@ export class TicketDetailComponent {
         status: 'proposed',
         labels: [],
         assignees: [],
-        custom: {},
+        custom: { 'KATL-ID': crypto.randomUUID() },
         body: '## Summary\n\n',
         lint: [],
       });
@@ -438,7 +482,10 @@ export class TicketDetailComponent {
 
   labelsText = () => (this.model()?.labels ?? []).join(', ');
   assigneesText = () => (this.model()?.assignees ?? []).join(', ');
-  customKeys = (m: TaskFragment) => Object.keys(m.custom);
+  customKeys = (m: TaskFragment) =>
+    Object.keys(m.custom).filter(
+      (k) => !['No-Release-Note', 'Priority', 'KATL-Archived', 'KATL-History'].includes(k),
+    );
   ships = (key: string) => this.categories.find((c) => c.key === key)?.shipsToChangelog ?? false;
 
   patch(partial: Partial<TaskFragment>): void {
@@ -488,6 +535,18 @@ export class TicketDetailComponent {
     }
   }
 
+  readonly ranks = priorities;
+  readonly closed = closed;
+  archive(): void {
+    this.patchCustom('KATL-Archived', new Date().toISOString());
+    this.save();
+  }
+  reopen(m: TaskFragment): void {
+    const custom = { ...m.custom };
+    delete custom['KATL-Archived'];
+    this.patch({ status: 'accepted', custom });
+    this.save();
+  }
   save(): void {
     const m = this.model();
     if (!m) return;
@@ -516,7 +575,12 @@ export class TicketDetailComponent {
   }
 
   makeChangelog(m: TaskFragment): void {
-    this.repo.saveChangelogFragment(m.taskId, m.category, m.title);
+    try {
+      this.repo.saveChangelogFragment(m.taskId, m.category, m.title, m);
+    } catch (error) {
+      alert((error as Error).message);
+      return;
+    }
     // Direct writes are asynchronous. The save bar reports persistence errors.
     this.router.navigate(['/changelog']);
   }

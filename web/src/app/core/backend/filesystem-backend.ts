@@ -46,7 +46,11 @@ export class FilesystemBackend implements RepoBackend {
       const handle = await this.getDir(dir, false);
       if (!handle) continue;
       for await (const [name, entry] of handle.entries()) {
-        if (entry.kind !== 'file' || !name.endsWith('.md')) continue;
+        if (
+          entry.kind !== 'file' ||
+          !(name.endsWith('.md') || (dir === 'changelog.d' && name.endsWith('.katl.json')))
+        )
+          continue;
         const file = await (entry as FileSystemFileHandle).getFile();
         files.push({ path: `${dir}/${name}`, content: await file.text() });
       }

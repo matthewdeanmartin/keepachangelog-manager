@@ -92,12 +92,14 @@ describe('FilesystemBackend.scan', () => {
     const root = repoWith({
       'tickets/0001-a.md': 'A',
       'changelog.d/x.added.md': 'X',
+      'changelog.d/x.added.katl.json': '{}',
       'tickets/README.txt': 'ignore me',
       'src/main.ts': 'ignore',
     });
     const backend = new FilesystemBackend(root as unknown as FileSystemDirectoryHandle);
     const files = await backend.scan();
     expect(files.map((f) => f.path).sort()).toEqual([
+      'changelog.d/x.added.katl.json',
       'changelog.d/x.added.md',
       'tickets/0001-a.md',
     ]);

@@ -75,11 +75,17 @@ import { buildReadinessReport } from '../core/release-readiness';
         <section>
           <h2>Readiness report</h2>
           @if (report().ready) {
-            <div class="ok">Ready: every done shipping ticket has a fragment, no orphans. ✓</div>
+            <div class="ok">All visible shipping tickets and notes are accounted for.</div>
           } @else {
             <div class="warn">Not release-ready — see the gaps below.</div>
           }
 
+          @for (problem of report().errors; track $index) {
+            <p class="warn">{{ problem }}</p>
+          }
+          @for (item of report().evidence; track $index) {
+            <p>{{ item }}</p>
+          }
           @if (report().doneMissingFragment.length) {
             <h3>Done tickets without a changelog fragment</h3>
             <ul>
@@ -235,7 +241,9 @@ export class PreviewComponent {
 
   private groups = computed(() => buildUnreleasedGroups(this.repo.changelogFragments()));
   markdown = computed(() => renderUnreleasedMarkdown(this.groups()));
-  report = computed(() => buildReadinessReport(this.repo.tasks(), this.repo.changelogFragments()));
+  report = computed(() =>
+    buildReadinessReport(this.repo.tasks(), this.repo.changelogFragments(), this.repo.noteLinks()),
+  );
   completed = computed(() => completedWork(this.repo.tasks()));
   doneShipping = computed(
     () => this.completed().filter((t) => shipsToChangelog(t.category)).length,

@@ -55,7 +55,7 @@ def discover_formatter() -> Formatter | None:
     """Returns the best available Formatter, or None if none is installed."""
     try:
         # pylint: disable=unused-import
-        import mdformat  # noqa: F401 # type: ignore[import-not-found]
+        import mdformat  # noqa: F401
 
         logger.log(VERBOSE, "mdformat available in-process; using in-process formatter")
         return InProcessFormatter()

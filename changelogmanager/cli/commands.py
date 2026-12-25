@@ -19,7 +19,7 @@ import argparse
 import os
 import sqlite3
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import changelogmanager.cli.prompts as prompts
 import changelogmanager.llvm_diagnostics as logging
@@ -33,7 +33,6 @@ from changelogmanager.commit_routing import component_history
 from changelogmanager.config import (
     config_format_from_path,
     default_config_path_for_format,
-    get_component_tasks_file,
     get_effective_configuration,
     get_fragments_options,
     get_skip_ci,
@@ -101,21 +100,100 @@ def command_config(args: argparse.Namespace, ctx: CliContext) -> None:
 
 def command_workspace(args: argparse.Namespace, ctx: CliContext) -> None:
     """Scan local checkouts or query their disposable ticket snapshot."""
-    from changelogmanager import workspace
+    from changelogmanager import workspace, workspace_views
 
     database = workspace.cache_path(args.cache_dir)
     ctx.json_payload.update(source="working-copy", index=str(database))
     try:
-        if args.workspace_command == "scan":
-            count, warnings = workspace.rebuild(
-                database, [Path(root) for root in args.roots]
+        if args.workspace_command == "ui":
+            from changelogmanager.workspace_ui import launch
+
+            if ctx.json_output or ctx.quiet:
+                raise ValueError(
+                    "workspace ui needs interactive output. Omit --json and --quiet."
+                )
+            launch(
+                database, args.port, open_browser=not args.no_browser, edit=args.edit
             )
-            ctx.json_payload.update(count=count, warnings=warnings)
+            return
+        if args.workspace_command in {"add", "remove", "list"}:
+            roots = workspace.registered(
+                args.workspace_command, getattr(args, "roots", None)
+            )
+            ctx.json_payload["roots"] = [str(root) for root in roots]
+            for root in roots:
+                emit(ctx, text=str(root))
+            emit(
+                ctx,
+                text=f"{len(roots)} registered roots. Run workspace scan to refresh the index.",
+            )
+            return
+        if args.workspace_command == "scan":
+            roots = [Path(root) for root in args.roots] or workspace.registered()
+            stats = workspace.ScanStats()
+            count, warnings = workspace.rebuild(
+                database, roots, exclude=args.exclude, full=args.full, stats=stats
+            )
+            ctx.json_payload.update(
+                count=count, warnings=warnings, parsed=stats.parsed, reused=stats.reused
+            )
+            emit(ctx, text=f"Parsed {stats.parsed}, reused {stats.reused}")
             emit(ctx, text=f"Indexed {count} working-copy tickets in {database}")
             for warning in warnings:
                 emit(ctx, text=f"Warning: {warning}")
             return
-        tickets = workspace.search(database, args.query, args.status)
+        if args.workspace_command in {"views", "forget-view"}:
+            views = workspace_views.load(database)
+            if args.workspace_command == "forget-view":
+                workspace_views.change(
+                    database, args.name, views.get(args.name, {}), remove=True
+                )
+                emit(ctx, text=f"Removed view {args.name}")
+            else:
+                ctx.json_payload["views"] = views
+                for name, values in views.items():
+                    emit(ctx, text=f"{name}  {values}")
+            return
+        filters = {
+            key: value
+            for key, value in {
+                "q": args.query,
+                "status": args.status,
+                "component": args.ticket_component
+                or (args.component if args.component != "default" else None),
+                "branch": args.branch,
+                "category": args.category,
+                "release": args.release,
+                "priority": args.priority,
+                "scope": args.scope,
+                "repo": (
+                    str(Path(args.repo).expanduser().absolute()) if args.repo else None
+                ),
+            }.items()
+            if value
+        }
+        if args.view is not None:
+            if filters:
+                raise ValueError("Use --view without additional filters")
+            views = workspace_views.load(database)
+            if args.view not in views:
+                raise ValueError(f"Unknown view: {args.view}")
+            filters = views[args.view]
+        tickets = workspace.search(
+            database,
+            filters.get("q", ""),
+            filters.get("status"),
+            component=filters.get("component"),
+            branch=filters.get("branch"),
+            repo=filters.get("repo"),
+            category=filters.get("category"),
+            release=filters.get("release"),
+            priority=filters.get("priority"),
+            scope=filters.get("scope"),
+        )
+        if args.save is not None:
+            workspace_views.change(database, args.save, filters)
+            emit(ctx, text=f"Saved view {args.save}")
         emit(
             ctx,
             text=f"{len(tickets)} working-copy tickets at last scan",
@@ -123,7 +201,13 @@ def command_workspace(args: argparse.Namespace, ctx: CliContext) -> None:
             json_value=tickets,
         )
         for item in tickets:
-            emit(ctx, text=f"[{item['status']}] {item['title']}  {item['path']}")
+            scope = " / ".join(
+                value for value in (item["branch"], item["component"]) if value
+            )
+            emit(
+                ctx,
+                text=f"[{item['status']}] {item['title']}  {item['path']}  {scope}".rstrip(),
+            )
     except (OSError, ValueError, sqlite3.Error) as exc:
         raise logging.Error(message=str(exc)) from exc
 
@@ -157,6 +241,7 @@ def command_components(args: argparse.Namespace, ctx: CliContext) -> None:
         if args.components_command == "show":
             for key in (
                 "tasks_file",
+                "tickets_directory",
                 "fragment_directory",
                 "fragment_source",
                 "match",
@@ -696,25 +781,17 @@ def command_tasks(args: argparse.Namespace, ctx: CliContext) -> None:
     from changelogmanager import tasks as task_files  # noqa: PLC0415
 
     config = getattr(args, "resolved_config_path", None)
-    options = get_tasks_options(config)
-    # Precedence (flag > component config > global config > discovery), mirroring
-    # how the changelog file is resolved per component in loaders.resolve_changelog_file.
-    component = getattr(args, "component", "default")
-    from changelogmanager.config import resolve_config_file
+    from changelogmanager.components import resolve_task_path
 
-    configured_task_file = get_component_tasks_file(config, component) or options.get(
-        "file"
-    )
-    task_file_arg = getattr(args, "tasks_file", None) or (
-        resolve_config_file(config, configured_task_file)
-        if configured_task_file
-        else None
-    )
-    task_path = task_files.discover_task_file(task_file_arg)
     subcommand = args.tasks_command
-
+    task_path = resolve_task_path(
+        config,
+        args.component,
+        getattr(args, "tasks_file", None),
+        assembling=subcommand == "assemble",
+    )
     if subcommand in {"assemble", "new", "fragments"}:
-        command_task_fragments(args, ctx, options, task_path)
+        command_task_fragments(args, ctx, task_path)
         return
 
     if subcommand == "list":
@@ -765,7 +842,7 @@ def command_tasks(args: argparse.Namespace, ctx: CliContext) -> None:
                 args, "Supply a task line number or exact text with --selector"
             )
             selector = prompts.pick_task(task_files.parse_task_file(task_path), checked)
-        source = str(options.get("done_date_source", "today"))
+        source = str(get_tasks_options(config).get("done_date_source", "today"))
         task = task_files.set_task_checked(
             task_path, selector, checked=checked, done_date_source=source
         )
@@ -831,15 +908,18 @@ def command_tasks(args: argparse.Namespace, ctx: CliContext) -> None:
 def command_task_fragments(
     args: argparse.Namespace,
     ctx: CliContext,
-    options: dict[str, Any],
     task_path: Path,
 ) -> None:
     """Handles `tasks assemble`, `tasks new`, and `tasks fragments lint`."""
 
     from changelogmanager import task_fragments  # noqa: PLC0415
+    from changelogmanager.components import resolve_ticket_directory
 
-    tickets_arg = getattr(args, "tickets_dir", None) or options.get("tickets_directory")
-    tickets_dir = task_fragments.discover_tickets_dir(tickets_arg)
+    tickets_dir = resolve_ticket_directory(
+        getattr(args, "resolved_config_path", None),
+        args.component,
+        getattr(args, "tickets_dir", None),
+    )
     subcommand = args.tasks_command
 
     if subcommand == "new":
@@ -855,7 +935,19 @@ def command_task_fragments(
         return
 
     if subcommand == "fragments":
-        # Only `lint` exists today; the subparser enforces the choice.
+        if args.tasks_fragments_command == "migrate-ids":
+            try:
+                ids = task_fragments.migrate_ids(tickets_dir, dry_run=args.dry_run)
+            except (OSError, UnicodeError) as exc:
+                raise logging.Error(message=str(exc)) from exc
+            ctx.json_payload["identities"] = ids
+            for alias, identity in ids.items():
+                emit(ctx, text=f"{alias} -> {identity}")
+            if args.dry_run:
+                print_dry_run(ctx, f"would assign {len(ids)} provisional IDs")
+            else:
+                emit(ctx, text=f"Assigned {len(ids)} stable ticket IDs")
+            return
         fragments = task_fragments.read_fragments(tickets_dir)
         messages = task_fragments.lint_fragments(fragments)
         ctx.json_payload["warnings"] = messages
@@ -909,7 +1001,34 @@ def command_fragments(args: argparse.Namespace, ctx: CliContext) -> None:
     fragment_dir = resolve_fragment_directory(
         config, args.component, getattr(args, "fragment_dir", None)
     )
+    from changelogmanager import note_links
+
     subcommand = args.fragments_command
+    if subcommand == "manifest":
+        links = note_links.manifest(fragment_dir)
+        ctx.json_payload["notes"] = links
+        for item in links:
+            target = ", ".join(item["tickets"]) or item["standalone"]
+            emit(ctx, text=f"[{item['state']}] {item['fragment']}  {target}")
+        emit(
+            ctx,
+            text=f"{len(links)} linked notes. Collection does not confirm publication.",
+        )
+        return
+    if subcommand == "link":
+        path = note_links.link_note(
+            fragment_dir,
+            args.filename,
+            args.ticket,
+            args.standalone,
+            dry_run=args.dry_run,
+        )
+        ctx.json_payload["link"] = str(path)
+        if args.dry_run:
+            print_dry_run(ctx, f"would write {path}")
+        else:
+            emit(ctx, text=f"Wrote note link: {path}")
+        return
 
     if subcommand == "list":
         fragments = fragment_files.read_fragments(fragment_dir)
@@ -943,6 +1062,10 @@ def command_fragments(args: argparse.Namespace, ctx: CliContext) -> None:
 
     if subcommand == "validate":
         errors = fragment_files.validate_fragments(fragment_dir)
+        note_links.manifest(fragment_dir)
+        note_links.plan_receipts(
+            fragment_files.read_fragments(fragment_dir), args.component
+        )
         ctx.json_payload["errors"] = errors
         if errors:
             raise logging.Error(file_path=str(fragment_dir), message="\n".join(errors))
@@ -956,6 +1079,8 @@ def command_fragments(args: argparse.Namespace, ctx: CliContext) -> None:
 
     if subcommand == "collect":
         fragments = fragment_files.read_fragments(fragment_dir)
+        receipts, collected = note_links.plan_receipts(fragments, args.component)
+        ctx.json_payload["receipts"] = [str(path) for path in receipts]
         existing = {
             (change_type, message)
             for change_type, _index, message in ctx.changelog.list_unreleased()
@@ -963,7 +1088,8 @@ def command_fragments(args: argparse.Namespace, ctx: CliContext) -> None:
         new_entries = [
             (fragment.change_type, fragment.text)
             for fragment in fragments
-            if (fragment.change_type, fragment.text) not in existing
+            if fragment.path not in collected
+            and (fragment.change_type, fragment.text) not in existing
         ]
         ctx.json_payload["collected"] = [
             {"change_type": change_type, "message": text}
@@ -975,7 +1101,13 @@ def command_fragments(args: argparse.Namespace, ctx: CliContext) -> None:
             print_dry_run(ctx, f"would collect {len(new_entries)} fragment(s)")
             return
         ctx.changelog.add_many(new_entries)
-        if new_entries:
+        if receipts:
+            note_links.write_collection(
+                Path(ctx.changelog.get_file_path()),
+                ctx.changelog.write_to_file if new_entries else None,
+                receipts,
+            )
+        elif new_entries:
             ctx.changelog.write_to_file()
         consume = getattr(args, "consume", None) or options.get("consume") or "archive"
         consumed = fragment_files.consume_fragments(fragments, str(consume))
@@ -1505,6 +1637,28 @@ def command_release_verify(args: argparse.Namespace, ctx: CliContext) -> None:
             message=f"Release {version} is inconsistent:\n"
             + "\n".join(f"  - {problem}" for problem in result.problems)
         )
+    if args.publication_receipt:
+        from changelogmanager.components import resolve_fragment_directory
+        from changelogmanager.publication import confirm_publication
+
+        if not args.tag or not args.dist:
+            raise logging.Error(
+                message="--publication-receipt requires --tag and --dist"
+            )
+        confirm_publication(
+            ctx.changelog,
+            scope,
+            version,
+            tag=args.tag,
+            commit=result.commit,
+            dist=Path(args.dist),
+            directory=resolve_fragment_directory(
+                resolved_config_path(args), scope.component
+            ),
+            output=Path(args.publication_receipt),
+        )
+        ctx.json_payload["publication_receipt"] = args.publication_receipt
+        emit(ctx, text=f"PyPI publication confirmed in {args.publication_receipt}")
     emit(ctx, text=f"Release {version} is consistent")
 
 

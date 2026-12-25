@@ -90,8 +90,9 @@ export class GitHubBackend implements RepoBackend {
     const wanted = tree.tree.filter(
       (e) =>
         e.type === 'blob' &&
-        e.path.endsWith('.md') &&
-        (e.path.startsWith(`${this.ticketsDir}/`) || e.path.startsWith(`${this.fragmentsDir}/`)),
+        ((e.path.endsWith('.md') && e.path.slice(0, e.path.lastIndexOf('/')) === this.ticketsDir) ||
+          ((e.path.endsWith('.md') || e.path.endsWith('.katl.json')) &&
+            e.path.slice(0, e.path.lastIndexOf('/')) === this.fragmentsDir)),
     );
     const files: RawFile[] = [];
     for (const entry of wanted) {

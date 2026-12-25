@@ -47,6 +47,44 @@ describe('workspace persistence', () => {
     expect(service.getTask('0001-x', 'b')?.project).toBe('b');
   });
 
+  it('links notes to stable ids, retains old aliases and hides collected keep-mode files', async () => {
+    const service = new RepoService();
+    const { repo } = backend();
+    const id = crypto.randomUUID();
+    const ticket = {
+      path: 'tickets/renamed.md',
+      content:
+        '# renamed - Login\n\n- **Category:** fixed\n- **KATL-ID:** ' +
+        id +
+        '\n- **KATL-Alias:** original\n',
+    };
+    repo.scan = async () => [ticket];
+    await service.useBackend(repo);
+    expect(service.getTask(id)?.taskId).toBe('renamed');
+    expect(service.getTask('original')?.taskId).toBe('renamed');
+    const path = service.saveChangelogFragment(
+      'login',
+      'fixed',
+      'Public text',
+      service.getTask(id),
+    );
+    const pending = service.noteLinks().links.get(path);
+    expect(pending?.tickets).toEqual([id]);
+    expect(service.changelogFragments()[0].text).toBe('Public text');
+    const next = new RepoService();
+    repo.scan = async () => [
+      ticket,
+      { path, content: 'Public text' },
+      {
+        path: 'changelog.d/login.fixed.katl.json',
+        content: JSON.stringify({ ...pending, state: 'collected', sha256: 'a'.repeat(64) }),
+      },
+    ];
+    await next.useBackend(repo);
+    expect(next.changelogFragments()).toEqual([]);
+    expect(() => next.saveChangelogFragment('login', 'fixed', 'Replacement')).toThrow(/collected/);
+  });
+
   it('keeps newer edits to the same file pending during a commit', async () => {
     const service = new RepoService();
     const { repo, writes } = backend();
