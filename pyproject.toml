@@ -6,6 +6,7 @@ version = "6.13.0"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE.md"]
+keywords = ["keep-a-changelog", "changelog", "version-bump", "release-notes", "release-automation"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -13,6 +14,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Build Tools",
 ]
 dependencies = [
     "jsonschema>=4.25.1,<5",
