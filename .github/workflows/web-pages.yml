@@ -47,6 +47,9 @@ jobs:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Install the latest npm
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/.github/npm.sh"
       - run: npm ci
       # Quality gate (mirrors `make check`): lint, formatting, unit tests, dead code.
       # Vitest runs the pure-logic specs in Node — no browser needed.
@@ -78,12 +81,12 @@ jobs:
           mkdir -p ../landing/public/app
           cp -R dist/web/browser/. ../landing/public/app/
           cp dist/web/browser/index.html ../landing/public/404.html
-      - uses: actions/upload-pages-artifact@v5.0.1
-        with:
-          # Path is relative to the repo root (working-directory does not apply
       - name: Apply security policies to the built pages
         working-directory: .
         run: python3 -X utf8 .github/pages_policy.py landing/public
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          # Path is relative to the repo root (working-directory does not apply
           # to action `with:` inputs).
           path: landing/public
 

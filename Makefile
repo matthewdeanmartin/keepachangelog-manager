@@ -101,7 +101,7 @@ gha-validate:
 	@echo Validating GitHub Actions workflows
 	$(UV) run python -c "import pathlib, yaml; [yaml.safe_load(path.read_text(encoding='utf-8')) for path in pathlib.Path('.github/workflows').glob('*.yml')]; print('YAML parse OK')"
 	$(UV) run python scripts/check_artifact_handoff.py
-	$(UV) tool run --from zizmor zizmor --no-progress --no-exit-codes .
+	$(UV) tool run --from zizmor zizmor --no-progress .
 
 gha-pin:
 	@echo Pinning GitHub Actions to current SHAs

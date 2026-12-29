@@ -34,3 +34,9 @@ jobs:
           # Optional category for the results
           # Used to differentiate multiple results for one commit
           category: zizmor
+
+      # SARIF output never fails the job, so audit again for the exit code.
+      - name: Fail on findings
+        run: uvx zizmor==1.33.1 .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
