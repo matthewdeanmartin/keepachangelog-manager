@@ -81,6 +81,9 @@ jobs:
       - uses: actions/upload-pages-artifact@v5.0.1
         with:
           # Path is relative to the repo root (working-directory does not apply
+      - name: Apply security policies to the built pages
+        working-directory: .
+        run: python3 -X utf8 .github/pages_policy.py landing/public
           # to action `with:` inputs).
           path: landing/public
 
