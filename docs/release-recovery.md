@@ -37,8 +37,13 @@ one is bumped but untagged, or, with `--check-pypi PACKAGE`, tagged but missing 
 The untagged check relies on the manifest that `release-bump` commits under
 `.kaclm/releases/`, so old versions that were never tagged are not affected. With
 `--check-pypi PACKAGE`, a newest version that is neither tagged nor on PyPI also counts as
-unfinished, even if an older process bumped it: `--version auto` completes that version. In
+unfinished, even if an older process bumped it: `--version auto` completes that version. A
+version already on PyPI is finished, even without a tag. In
 the Prepare Release workflow, tick **allow_unpublished** to abandon it instead.
+
+If a version that was already on PyPI was prepared again by mistake, move the new entries
+from its section back to `[Unreleased]`, delete its draft release and its manifest under
+`.kaclm/releases/`, and run **Prepare Release**.
 
 ## Undo the version bump as well
 

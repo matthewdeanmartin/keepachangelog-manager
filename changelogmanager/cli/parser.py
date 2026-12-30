@@ -880,7 +880,7 @@ examples:
         epilog="""\
 examples:
   # in CI, after merging a release-bump: draft that version for this commit
-  changelogmanager github-release --repository "$GITHUB_REPOSITORY" --pending-only
+  changelogmanager github-release --repository "$GITHUB_REPOSITORY" --pending-only --check-pypi
 
   # draft the bumped version, or else preview the next one from [Unreleased]
   changelogmanager github-release --repository owner/repo
@@ -926,6 +926,13 @@ examples:
         "--version",
         default=None,
         help="Version or component tag to publish; use that existing section or Unreleased for a new version",
+    )
+    github_release_parser.add_argument(
+        "--check-pypi",
+        nargs="?",
+        const="",
+        metavar="PACKAGE",
+        help="Refuse a version that is already on PyPI (default PACKAGE: the [project] name)",
     )
     add_dry_run_argument(github_release_parser)
     github_release_parser.set_defaults(handler=commands.command_github_release)
@@ -1014,8 +1021,10 @@ examples:
     )
     release_bump_parser.add_argument(
         "--check-pypi",
+        nargs="?",
+        const="",
         metavar="PACKAGE",
-        help="Refuse to bump past a version of PACKAGE that never reached PyPI",
+        help="Refuse to bump past a version that never reached PyPI, or to reuse one that did (default PACKAGE: the [project] name)",
     )
     release_bump_parser.add_argument(
         "--allow-unpublished",
@@ -1098,7 +1107,7 @@ examples:
         epilog="""\
 examples:
   # before uploading: everything built from this tag carries its version
-  kaclm release-verify --tag "$GITHUB_REF_NAME" --dist dist
+  kaclm release-verify --tag "$GITHUB_REF_NAME" --dist dist --check-pypi
 
   # check the newest changelog version against the source tree
   kaclm release-verify
@@ -1129,6 +1138,13 @@ examples:
         "--publication-receipt",
         metavar="PATH",
         help="Confirm --dist hashes on PyPI and save a release receipt (requires --tag and --dist)",
+    )
+    release_verify_parser.add_argument(
+        "--check-pypi",
+        nargs="?",
+        const="",
+        metavar="PACKAGE",
+        help="Before uploading, refuse a version whose files on PyPI differ from --dist (default PACKAGE: the [project] name)",
     )
     release_verify_parser.set_defaults(handler=commands.command_release_verify)
 

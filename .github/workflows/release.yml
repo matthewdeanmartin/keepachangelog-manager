@@ -76,7 +76,7 @@ jobs:
       - name: Verify tag, source, lockfile and builds agree
         env:
           TAG: ${{ github.event.release.tag_name }}
-        run: uv run kaclm release-verify --tag "$TAG" --dist dist
+        run: uv run kaclm release-verify --tag "$TAG" --dist dist --check-pypi
 
       # Runs the upload's own metadata validation one job earlier.
       - name: Validate distribution metadata

@@ -67,7 +67,7 @@ jobs:
           ABANDON: ${{ inputs.allow_unpublished && '--allow-unpublished' || '' }}
         run: >-
           uv run kaclm release-bump --version "$VERSION" --base main
-          --check-pypi keepachangelog-manager-fork
+          --check-pypi
           --no-skip-ci --github-output --yes ${ABANDON:+"$ABANDON"}
 
   check:

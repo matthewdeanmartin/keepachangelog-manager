@@ -1232,7 +1232,12 @@ def command_github_release(args: argparse.Namespace, ctx: CliContext) -> None:
         repository,
     )
 
-    from changelogmanager.release_state import prepared_version  # noqa: PLC0415
+    from changelogmanager.release_state import (  # noqa: PLC0415
+        index_package,
+        prepared_version,
+    )
+
+    check_pypi = index_package(scope, getattr(args, "check_pypi", None))
 
     def skip(reason: str, text: str) -> None:
         emit(
@@ -1273,6 +1278,7 @@ def command_github_release(args: argparse.Namespace, ctx: CliContext) -> None:
         scope=scope,
         version=getattr(args, "version", None),
         pending_only=pending_only,
+        check_pypi=check_pypi,
     )
 
     if result.skipped:
@@ -1426,16 +1432,20 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
         )
 
     from changelogmanager.actions_git import actions_git  # noqa: PLC0415
+    from changelogmanager.release_state import (  # noqa: PLC0415
+        index_package,
+        pending_version,
+    )
+
+    check_pypi = index_package(scope, args.check_pypi)
 
     if version == "auto":
-        from changelogmanager.release_state import pending_version  # noqa: PLC0415
-
         # An unpublished bump is finished before anything newer is considered.
         with actions_git(args.github_token or os.environ.get("GITHUB_TOKEN")):
             pending = (
                 None
                 if args.allow_unpublished
-                else pending_version(ctx.changelog, scope, package=args.check_pypi)
+                else pending_version(ctx.changelog, scope, package=check_pypi)
             )
         version = pending or str(ctx.changelog.suggest_future_version())
 
@@ -1501,7 +1511,7 @@ def command_release_bump(args: argparse.Namespace, ctx: CliContext) -> None:
             dry_run=bool(args.dry_run),
             scope=scope,
             release_id=args.release_id,
-            check_pypi=args.check_pypi,
+            check_pypi=check_pypi,
             allow_unpublished=bool(args.allow_unpublished),
         )
 
@@ -1567,7 +1577,10 @@ def prepare_retry(
     """Allows deleting a tag for a second attempt only if nothing was uploaded."""
 
     from changelogmanager.recovery import pypi_published  # noqa: PLC0415
-    from changelogmanager.release_state import package_name  # noqa: PLC0415
+    from changelogmanager.release_state import (  # noqa: PLC0415
+        index_package,
+        package_name,
+    )
 
     if any(
         (
@@ -1585,7 +1598,7 @@ def prepare_retry(
     if args.dry_run:
         return
     resolved = scope or release_scope(None)
-    package = args.check_pypi or package_name(resolved)
+    package = index_package(resolved, args.check_pypi) or package_name(resolved)
     version = resolved.version(tag)
     if package and pypi_published(package, version):
         raise logging.Error(
@@ -1597,6 +1610,7 @@ def command_release_verify(args: argparse.Namespace, ctx: CliContext) -> None:
     """Checks that tag, changelog, version files, lockfile and builds agree."""
 
     from changelogmanager.release_state import (  # noqa: PLC0415
+        index_package,
         newest_version,
         verify_release,
     )
@@ -1623,6 +1637,13 @@ def command_release_verify(args: argparse.Namespace, ctx: CliContext) -> None:
         dist=Path(args.dist) if args.dist else None,
         artifacts=args.artifacts,
     )
+    check_pypi = index_package(scope, args.check_pypi)
+    if check_pypi and not args.dist:
+        raise logging.Error(message="--check-pypi requires --dist")
+    if check_pypi and not result.problems:
+        from changelogmanager.publication import check_uploadable  # noqa: PLC0415
+
+        check_uploadable(result, check_pypi, Path(args.dist))
     ctx.json_payload.update(
         {
             "version": version,
