@@ -12,6 +12,7 @@ from http.client import HTTPException
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
 
@@ -25,19 +26,55 @@ from changelogmanager.fragments import parse_fragment_path
 from changelogmanager.release_scope import ReleaseScope
 
 
+def _published(name: str, version: str) -> dict[str, str]:
+    """Returns the SHA256 of every file PyPI holds for exactly this version."""
+    url = f"https://pypi.org/pypi/{quote(name, safe='')}/{quote(str(Version(version)), safe='')}/json"
+    with urlopen(url, timeout=15) as response:  # nosec B310
+        data = json.loads(response.read().decode("utf-8"))
+    info = data["info"]
+    if canonicalize_name(info["name"]) != canonicalize_name(name) or Version(
+        info["version"]
+    ) != Version(version):
+        raise ValueError("unexpected PyPI project or version")
+    return {item["filename"]: item["digests"]["sha256"] for item in data["urls"]}
+
+
+def _local_hashes(dist: Path) -> dict[str, str]:
+    hashes = {}
+    for path in sorted([*dist.glob("*.whl"), *dist.glob("*.tar.gz")]):
+        with path.open("rb") as stream:
+            hashes[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return hashes
+
+
+def check_uploadable(result: release_state.Verification, name: str, dist: Path) -> None:
+    """Records a problem if PyPI already holds different files for this version.
+
+    Upload jobs usually skip files that exist, so without this a reused version
+    uploads nothing and still succeeds. Files identical to ours are fine: they are
+    the finished part of an interrupted upload.
+    """
+    try:
+        published: dict[str, str] = _published(name, result.version)
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise logging.Error(message=f"PyPI check failed: {exc}") from exc
+        published = {}
+    except (OSError, HTTPException, KeyError, TypeError, ValueError) as exc:
+        raise logging.Error(message=f"PyPI check failed: {exc}") from exc
+    local = _local_hashes(dist)
+    foreign = [item for item, digest in published.items() if local.get(item) != digest]
+    if foreign:
+        result.problems.append(
+            f"{name} {result.version} is already on PyPI with different files ({', '.join(foreign)}); release a new version"
+        )
+    else:
+        result.checked.append(f"PyPI {name}: {len(published)} of these files uploaded")
+
+
 def _confirm(name: str, version: str, hashes: dict[str, str]) -> None:
     try:
-        url = f"https://pypi.org/pypi/{quote(name, safe='')}/{quote(str(Version(version)), safe='')}/json"
-        with urlopen(url, timeout=15) as response:  # nosec B310
-            data = json.loads(response.read().decode("utf-8"))
-        info = data["info"]
-        if canonicalize_name(info["name"]) != canonicalize_name(name) or Version(
-            info["version"]
-        ) != Version(version):
-            raise ValueError("unexpected PyPI project or version")
-        published = {
-            item["filename"]: item["digests"]["sha256"] for item in data["urls"]
-        }
+        published = _published(name, version)
         for filename, digest in hashes.items():
             if published.get(filename) != digest:
                 raise ValueError(f"missing file or SHA256 mismatch for {filename}")
@@ -121,10 +158,7 @@ def confirm_publication(
     if not name:
         raise logging.Error(message="PyPI confirmation requires a project name")
     try:
-        hashes = {}
-        for path in sorted([*dist.glob("*.whl"), *dist.glob("*.tar.gz")]):
-            with path.open("rb") as stream:
-                hashes[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        hashes = _local_hashes(dist)
         if not hashes:
             raise logging.Error(message="Missing distributions for confirmation")
         receipt = {

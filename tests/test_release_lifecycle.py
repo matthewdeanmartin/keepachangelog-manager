@@ -381,3 +381,55 @@ def test_actions_credentials_reach_git_without_touching_config(hub, monkeypatch)
         assert "secret" not in header
     assert Path(".git/config").read_bytes() == before
     assert services._run_git(["config", "user.name"], check=False).stdout == ""
+
+
+def test_a_package_name_that_contradicts_the_project_is_refused(hub):
+    before = Path("CHANGELOG.md").read_bytes()
+    wrong = ["release-bump", "--version", "auto", "--yes", "--check-pypi", "old-name"]
+    assert run_cli(wrong).exit_code == 1
+    assert Path("CHANGELOG.md").read_bytes() == before
+    assert git("branch", "--list", "release/*") == ""
+    drafted = run_cli(
+        ["github-release", "--repository", "o/r", "--check-pypi", "old-name"]
+    )
+    assert drafted.exit_code == 1
+    assert not hub.releases
+
+
+def test_the_package_name_defaults_to_the_project(hub, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        recovery,
+        "pypi_published",
+        lambda package, version: asked.append(package) or version in hub.on_pypi,
+    )
+    result = run_cli(
+        ["release-bump", "--version", "auto", "--check-pypi", "--no-skip-ci", "--yes"]
+    )
+    assert result.exit_code == 0, result.output
+    assert set(asked) == {"My.Demo"}
+    Path("pyproject.toml").unlink()
+    result = run_cli(["release-bump", "--version", "auto", "--check-pypi", "--yes"])
+    assert result.exit_code == 1
+
+
+def test_draft_refuses_a_version_already_on_pypi(hub):
+    _, data = bump()
+    merge(data["branch"])
+    command = ["github-release", "--repository", "o/r", "--pending-only"]
+    hub.on_pypi.add("1.1.0")
+    assert run_cli([*command, "--check-pypi"]).exit_code == 1
+    assert not hub.releases
+    hub.on_pypi.remove("1.1.0")
+    assert run_cli([*command, "--check-pypi"]).exit_code == 0
+    assert len(hub.releases) == 1
+
+
+def test_a_published_but_untagged_version_is_followed_normally(hub):
+    _, data = bump()
+    merge(data["branch"])
+    hub.on_pypi.add("1.1.0")
+    commit_fix("Next")
+    result, data = bump()
+    assert result.exit_code == 0, result.output
+    assert data["version"] == "1.1.1"

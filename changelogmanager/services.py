@@ -983,17 +983,19 @@ def github_release(
     scope: ReleaseScope | None = None,
     version: str | None = None,
     pending_only: bool = False,
+    check_pypi: str | None = None,
 ) -> GitHubReleaseResult:
     """Creates or updates a GitHub release from the changelog.
 
     A version that ``release-bump`` prepared and nobody tagged yet comes first:
     its release targets the current commit, so the tag GitHub creates contains
     that version. With ``pending_only`` nothing else is ever drafted, which keeps
-    an unprepared release from being published by accident.
+    an unprepared release from being published by accident. ``check_pypi`` refuses a
+    version of that package which is already on PyPI.
     """
 
     from changelogmanager.github import GitHub
-    from changelogmanager.recovery import tag_sha
+    from changelogmanager.recovery import pypi_published, tag_sha
     from changelogmanager.release_state import prepared_version, verify_release
     from changelogmanager.versioning import parse_version
 
@@ -1060,6 +1062,14 @@ def github_release(
             return GitHubReleaseResult(skipped=True)
         selected = changelog.suggest_future_version()
     tag = scope.tag(str(selected)) if scope else f"v{selected}"
+    if check_pypi and pypi_published(check_pypi, str(selected)):
+        raise logging.Error(
+            message=(
+                f"{check_pypi} {selected} is already on PyPI, so releasing {tag} again would upload nothing. "
+                "Move entries added since then back to [Unreleased], delete any draft release for "
+                f"{tag}, and release a new version"
+            )
+        )
     if dry_run:
         return GitHubReleaseResult(
             dry_run=True,

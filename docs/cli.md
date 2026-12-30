@@ -295,10 +295,12 @@ Create or update a GitHub release. A version that is bumped but not yet tagged c
 otherwise it previews the next version from `[Unreleased]`.
 
 ```sh
-changelogmanager github-release [--repository OWNER/REPO] [--github-token TOKEN] [--draft|--release] [--version VERSION] [--pending-only] [--dry-run]
+changelogmanager github-release [--repository OWNER/REPO] [--github-token TOKEN] [--draft|--release] [--version VERSION] [--pending-only] [--check-pypi [PACKAGE]] [--dry-run]
 ```
 
 `--pending-only` drafts only a bumped, untagged version. Use it in release automation.
+
+**Unreleased** — `--check-pypi` refuses to draft a version that is already on PyPI.
 
 ### `github-pr`
 
@@ -311,19 +313,27 @@ changelogmanager github-pr [--repository OWNER/REPO] [--head BRANCH] [--base BRA
 ### `release-bump`
 
 ```sh
-changelogmanager release-bump --version VERSION|auto [--base BRANCH] [--open-pr] [--check-pypi PACKAGE] [--allow-unpublished] [--no-skip-ci] [--github-output] [--yes] [--dry-run]
+changelogmanager release-bump --version VERSION|auto [--base BRANCH] [--open-pr] [--check-pypi [PACKAGE]] [--allow-unpublished] [--no-skip-ci] [--github-output] [--yes] [--dry-run]
 ```
 
 Bumps the changelog, version files and `uv.lock`, then pushes a release branch. `auto`
 finishes an unpublished version before suggesting a new one.
 
+**Unreleased** — Pass `--check-pypi` without a name to use the `[project]` name from
+`pyproject.toml`. A name that differs from it is refused, because PyPI's "not found" for
+the wrong package looks the same as "never published".
+
 ### `release-verify`
 
 ```sh
-changelogmanager release-verify [--tag TAG] [--version VERSION] [--dist DIR] [--artifacts GLOB ...]
+changelogmanager release-verify [--tag TAG] [--version VERSION] [--dist DIR] [--artifacts GLOB ...] [--check-pypi [PACKAGE]]
 ```
 
 Exits non-zero on a version mismatch. Use `--dist` for Python wheels and source distributions.
+
+**Unreleased** — Add `--check-pypi` before uploading. It fails if PyPI already has files for
+this version that differ from those in `--dist`. Upload steps with `skip-existing` would skip
+them and still succeed. Identical files from an interrupted upload are accepted.
 
 **Unreleased** — Repeat `--artifacts` for additional filename checks. Each glob
 must match and every matched filename must contain the version. Quote patterns

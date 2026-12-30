@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from urllib.error import HTTPError
 from uuid import uuid4
 
 import pytest
@@ -97,3 +98,27 @@ def test_wrong_hash(published):
     published["urls"][0]["digests"]["sha256"] = "wrong"
     assert cli.main(CONFIRM) == 1
     assert not OUTPUT.exists()
+
+
+def test_upload_check_accepts_only_our_own_files(published, monkeypatch):
+    check = [*VERIFY, "--check-pypi"]
+    assert cli.main(check) == 0
+    wheel = published["urls"].pop(0)
+    assert cli.main(check) == 0, "an interrupted upload can be finished"
+    published["urls"].append({**wheel, "digests": {"sha256": "other"}})
+    assert cli.main(check) == 1
+    published["urls"][-1] = {**wheel, "filename": "example-1.0.0-cp314-win32.whl"}
+    assert cli.main(check) == 1, "files we did not build came from another release"
+    assert cli.main([*VERIFY, "--check-pypi", "old-name"]) == 1
+    assert cli.main(["release-verify", "--check-pypi"]) == 1
+
+
+@pytest.mark.parametrize(("status", "expected"), [(404, 0), (503, 1)])
+def test_upload_check_needs_an_answer_from_pypi(
+    published, monkeypatch, status, expected
+):
+    def fail(url, timeout):
+        raise HTTPError(url, status, "no", None, None)
+
+    monkeypatch.setattr(publication, "urlopen", fail)
+    assert cli.main([*VERIFY, "--check-pypi"]) == expected

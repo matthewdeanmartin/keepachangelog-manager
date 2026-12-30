@@ -14,9 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add stable IDs to existing tickets with `tasks migrate-ids`. The old IDs keep working.
 - Confirm an upload with `release-verify --publication-receipt`, which compares your files with the hashes on PyPI and saves a receipt. The release workflow now does this after publishing.
 - In KATL, archive and reopen tickets, see their history, and group or filter the board by priority.
+- Python 3.15 support.
+- Stop a version that is already on PyPI from being released again: add `--check-pypi` to `github-release` and `release-verify --dist`. Upload steps with `skip-existing` would otherwise skip every file and still succeed.
 
 ### Changed
 - `workspace scan` reuses tickets that have not changed. Run one scan after upgrading to build the new index.
+- `release-bump --check-pypi` reads the package name from `pyproject.toml` when you leave it out, and refuses a name that does not match the project. PyPI's "not found" for a wrong name used to count as "never published".
+
+### Fixed
+- `release-bump --check-pypi` moves on to the next version when the newest one is on PyPI but has no tag, instead of preparing it again.
 
 ## [6.13.0] - 2026-12-24
 ### Added

@@ -76,13 +76,14 @@ def pending_version(
 
     A manifest proves ``release-bump`` prepared it. Without one (an older process,
     or a hand-made bump), absence from the package index is the evidence, so that
-    is only considered when ``package`` says where to look.
+    is only considered when ``package`` says where to look. A version already on the
+    index is finished, whatever its manifest or a missing tag suggests.
     """
     version = prepared_version(changelog, scope)
-    if version is None and package:
-        newest = newest_version(changelog)
-        if newest and not recovery.pypi_published(package, newest):
-            version = newest
+    if package:
+        version = version or newest_version(changelog)
+        if version and recovery.pypi_published(package, version):
+            return None
     if version is None or tag_sha(scope.tag(version), remote):
         return None
     return version
@@ -95,6 +96,32 @@ def package_name(scope: ReleaseScope) -> str | None:
         if name:
             return name
     return None
+
+
+def index_package(scope: ReleaseScope, requested: str | None) -> str | None:
+    """Returns the package whose PyPI history decides what is published.
+
+    ``None`` means no check was requested, and an empty string means "whatever this
+    project is called". A name that contradicts the project is refused: PyPI answers
+    "not found" for it, which reads exactly like a version that was never published.
+    """
+    if requested is None:
+        return None
+    names = [name for path in project_files(scope) if (name := project_name(path))]
+    if not requested:
+        if not names:
+            raise logging.Error(
+                message="--check-pypi found no [project] name in pyproject.toml; pass --check-pypi PACKAGE"
+            )
+        return names[0]
+    if names and canonicalize_name(requested) not in map(canonicalize_name, names):
+        raise logging.Error(
+            message=(
+                f"--check-pypi {requested} is not this project, which publishes {' or '.join(names)}. "
+                "Pass --check-pypi without a name to use the one in pyproject.toml"
+            )
+        )
+    return requested
 
 
 def project_files(scope: ReleaseScope) -> list[Path]:

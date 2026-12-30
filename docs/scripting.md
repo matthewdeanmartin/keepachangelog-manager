@@ -244,7 +244,8 @@ These are shortened examples. The workflows this repository runs are
 [`prepare_release.yml`](https://github.com/matthewdeanmartin/keepachangelog-manager/blob/main/.github/workflows/prepare_release.yml),
 [`create_draft_release.yml`](https://github.com/matthewdeanmartin/keepachangelog-manager/blob/main/.github/workflows/create_draft_release.yml) and
 [`release.yml`](https://github.com/matthewdeanmartin/keepachangelog-manager/blob/main/.github/workflows/release.yml).
-Replace `my-package` with your PyPI name.
+`--check-pypi` reads your PyPI name from `pyproject.toml`. Versions up to 6.13.0 need the
+name spelled out (`--check-pypi my-package`) and accept it only on `release-bump`.
 
 **1. Prepare** (`prepare_release.yml`). Start it by hand. It opens a pull request only if
 the bumped source tests and builds.
@@ -277,7 +278,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: >-
           uv run kaclm release-bump --version auto --base main
-          --check-pypi my-package --no-skip-ci --github-output --yes
+          --check-pypi --no-skip-ci --github-output --yes
 
   check:
     needs: bump
@@ -342,7 +343,7 @@ jobs:
       - run: uv sync --frozen
       - env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: uv run kaclm github-release --repository "$GITHUB_REPOSITORY" --pending-only
+        run: uv run kaclm github-release --repository "$GITHUB_REPOSITORY" --pending-only --check-pypi
 ```
 
 **3. Publish** (`release.yml`). Runs when you publish the draft, which creates the tag.
@@ -368,7 +369,7 @@ jobs:
       - run: uv build
       - env:
           TAG: ${{ github.event.release.tag_name }}
-        run: uv run kaclm release-verify --tag "$TAG" --dist dist
+        run: uv run kaclm release-verify --tag "$TAG" --dist dist --check-pypi
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: packages
