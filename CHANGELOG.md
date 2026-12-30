@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [6.14.0] - 2026-12-30
 ### Added
 - Browse tickets from all your repositories in a local web page with `workspace ui`: search, saved filters and a priority board. It is read-only unless you start it with `--edit`, which shows a diff before each write.
 - Register folders once with `workspace add`, then run `workspace scan` without paths. Skip folders with `--exclude`, and force a fresh parse with `--full`.
