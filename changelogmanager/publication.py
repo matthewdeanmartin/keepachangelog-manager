@@ -55,11 +55,11 @@ def check_uploadable(result: release_state.Verification, name: str, dist: Path) 
     the finished part of an interrupted upload.
     """
     try:
-        published = _published(name, result.version)
+        published: dict[str, str] = _published(name, result.version)
     except HTTPError as exc:
         if exc.code != 404:
             raise logging.Error(message=f"PyPI check failed: {exc}") from exc
-        published = dict[str, str]()
+        published = {}
     except (OSError, HTTPException, KeyError, TypeError, ValueError) as exc:
         raise logging.Error(message=f"PyPI check failed: {exc}") from exc
     local = _local_hashes(dist)

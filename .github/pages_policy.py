@@ -1,9 +1,9 @@
 """Apply CSP to final Pages HTML after bundling and before upload."""
 
-from html.parser import HTMLParser
-from pathlib import Path
 import re
 import sys
+from html.parser import HTMLParser
+from pathlib import Path
 
 
 class Assets(HTMLParser):
